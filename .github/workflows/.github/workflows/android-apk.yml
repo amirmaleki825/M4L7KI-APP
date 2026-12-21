@@ -1,0 +1,63 @@
+name: Build M4L7KI Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: دریافت سورس
+        uses: actions/checkout@v4
+
+      - name: آماده‌سازی Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: آماده‌سازی Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: نصب وابستگی‌ها
+        run: npm install
+
+      - name: آماده‌سازی فایل‌های آفلاین برنامه
+        run: npm run copy:web
+
+      - name: ساخت پروژه اندروید
+        run: npx cap add android
+
+      - name: افزودن مجوزهای اندروید
+        run: node android-build/patch-android.mjs
+
+      - name: همگام‌سازی برنامه با اندروید
+        run: npx cap sync android
+
+      - name: ساخت APK آزمایشی
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: بارگذاری APK به‌عنوان Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: M4L7KI-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: انتشار APK در GitHub Release برای تگ نسخه
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: M4L7KI ${{ github.ref_name }}
+          generate_release_notes: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk
