@@ -36,6 +36,20 @@ jobs:
       - name: ساخت پروژه اندروید
         run: npx cap add android
 
+      - name: آیکون و صفحه‌ی لودینگ برنامه
+        run: |
+          IM=convert
+          command -v magick >/dev/null 2>&1 && IM=magick
+          RES=android/app/src/main/res
+          rm -rf "$RES/mipmap-anydpi-v26"
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d="${pair%%:*}"; s="${pair##*:}"
+            mkdir -p "$RES/mipmap-$d"
+            $IM icon-512.png -resize "${s}x${s}" "$RES/mipmap-$d/ic_launcher.png"
+            cp "$RES/mipmap-$d/ic_launcher.png" "$RES/mipmap-$d/ic_launcher_round.png"
+          done
+          find "$RES" -name 'splash.png' -exec $IM -size 1080x1920 xc:'#0A0A0B' {} \;
+
       - name: افزودن مجوزهای اندروید
         run: node android-build/patch-android.mjs
 
