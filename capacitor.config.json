@@ -1,0 +1,11 @@
+{
+  "appId": "ir.m4l7ki.app",
+  "appName": "M4L7KI",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "m4l7ki-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "M4L7KI Persian offline-first Android wrapper",
+  "scripts": {
+    "copy:web": "node android-build/copy-web.mjs",
+    "android:sync": "npm run copy:web && cap sync android",
+    "test": "node tests/qa.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

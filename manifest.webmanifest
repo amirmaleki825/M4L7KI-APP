@@ -1,0 +1,23 @@
+{
+  "name": "m4l7ki",
+  "short_name": "m4l7ki",
+  "description": "دفتر دخل‌وخرج شخصی با ثبت صوتی فارسی",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0A0B",
+  "theme_color": "#0A0A0B",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "ثبت با صدا", "short_name": "صدا", "url": "./?voice=1", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "برنامهٔ امروز", "short_name": "برنامه", "url": "./?tab=plan", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "قیمت‌ها", "short_name": "بازار", "url": "./?tab=market", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}
