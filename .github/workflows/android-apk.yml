@@ -38,6 +38,7 @@ jobs:
 
       - name: آیکون و صفحه‌ی لودینگ برنامه
         run: |
+          sudo apt-get update -y && sudo apt-get install -y imagemagick
           IM=convert
           command -v magick >/dev/null 2>&1 && IM=magick
           RES=android/app/src/main/res
