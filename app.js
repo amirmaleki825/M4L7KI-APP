@@ -2,7 +2,7 @@
 /* m4l7ki: voice-driven expense ledger. Data stays on the device (localStorage). */
 const KEY = 'm4l7ki.v1';
 const DEF = {
-  name: 'امیر', widgets: null, manual: [], notif: { on: false, brief: '08:00', taskMin: 10, lastBrief: '', fired: {} }, income: 2500000, payday: 7,
+  name: '', widgets: null, manual: [], notif: { on: false, brief: '08:00', taskMin: 10, lastBrief: '', fired: {} }, income: 0, payday: 1,
   pcts: { food: 35, transport: 12, phone: 8, home: 8, fun: 10, other: 12 },
   voiceReply: true,
   tg: { token: '', chat: '', on: false }
@@ -242,21 +242,22 @@ function setMic(on) {
 const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 async function listenNative() {
   const inp = $('#cmd');
-  const plug = window.Capacitor.registerPlugin('SpeechRecognition');
-  if (rec) { try { await plug.stop(); } catch (_) {} return; }
-  if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
-  const me = { native: true }; rec = me;
-  let heard = '', handles = [];
+  toast('در حال بررسی میکروفون…');
+  let plug, me, heard = '', handles = [];
   const cleanup = () => { handles.forEach(h => { try { h.remove(); } catch (_) {} }); handles = []; };
   const finish = () => {
-    if (rec !== me) return;
+    if (!me || rec !== me) return;
     rec = null; setMic(false); cleanup();
     const text = (heard || inp.value || '').trim(); inp.value = '';
     if (text) submit(text, true); else toast('گفتار دریافت نشد؛ دوباره امتحان کن یا تایپ کن.');
   };
   try {
+    plug = window.Capacitor.registerPlugin('SpeechRecognition');
+    if (rec) { await plug.stop(); return; }
+    if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+    me = { native: true }; rec = me;
     const av = await plug.available();
-    if (!av || !av.available) { rec = null; toast('تشخیص گفتار روی این گوشی فعال نیست؛ برنامهٔ Google رو آپدیت کن یا از میکروفون کیبورد استفاده کن.'); inp.focus(); return; }
+    if (!av || !av.available) { rec = null; toast('تشخیص گفتار روی این گوشی در دسترس نیست (پیام فنی: فعال نبودن available).'); inp.focus(); return; }
     let perm = await plug.checkPermissions();
     if (!perm || perm.speechRecognition !== 'granted') perm = await plug.requestPermissions();
     if (!perm || perm.speechRecognition !== 'granted') { rec = null; toast('اجازهٔ میکروفون داده نشده؛ از تنظیمات گوشی > برنامه‌ها > M4L7KI > دسترسی‌ها فعالش کن.'); return; }
@@ -269,8 +270,8 @@ async function listenNative() {
     setMic(true); toast('در حال شنیدن… صحبت کن');
     await plug.start({ language: 'fa-IR', maxResults: 1, partialResults: true, popup: false });
   } catch (e) {
-    if (rec === me) { rec = null; setMic(false); cleanup(); }
-    toast('میکروفون شروع نشد؛ مطمئن شو برنامهٔ Google و بستهٔ زبان فارسی روی گوشی نصبه.');
+    if (me && rec === me) { rec = null; setMic(false); cleanup(); }
+    toast('خطای میکروفون: ' + String((e && (e.message || e.code || e)) || 'نامشخص'));
   }
 }
 function listen() {
@@ -1033,11 +1034,9 @@ const MK = [
   { id: 'eur', n: 'یورو', u: 'تومان', est: 0 },
   { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0 },
   { id: 'sekee', n: 'سکه امامی', u: 'تومان', est: 0 },
-  { id: 'ons', n: 'انس جهانی طلا', u: 'دلار', est: 0 },
   { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0 },
   { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0 },
-  { id: 'ton', n: 'تون‌کوین', u: 'دلار', est: 0 },
-  { id: 'trx', n: 'ترون', u: 'دلار', est: 0 }
+  { id: 'bnb', n: 'بایننس‌کوین', u: 'دلار', est: 0 }
 ];
 const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
@@ -1067,46 +1066,51 @@ function mkSet(id, p, ch) {
 async function refreshMarkets(manual) {
   if (M.status === 'loading') return;
   M.status = 'loading'; mkPaint();
-  let got = 0, errs = [], gotUsd = false, gotG18 = false;
-  // ۱) منبع اصلی: tgju (قیمت‌های بازار آزاد ایران، به ریال → تومان)
+  let got = 0, errs = [];
+  const need = ['usd', 'eur', 'g18', 'sekee'];
+  const haveAll = () => need.every(id => M.vals[id]);
+  async function tgjuPass() {
+    try {
+      const j = await fetchJSON('https://call5.tgju.org/ajax.json');
+      const tg = (key, id, div) => {
+        try {
+          const o = j[key]; if (!o) return false;
+          const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
+          const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
+          mkSet(id, p, ch); got++; return true;
+        } catch (e) { return false; }
+      };
+      if (!M.vals.usd) tg('price_dollar_rl', 'usd', 10);
+      if (!M.vals.eur) tg('price_eur', 'eur', 10);
+      if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
+      if (!M.vals.sekee) tg('sekee', 'sekee', 10);
+    } catch (e) { errs.push('tgju'); }
+  }
+  // منبع اصلی: tgju (بازار آزاد ایران، به تومان). اگه بار اول بعضی قیمت‌ها
+  // نیومدن، یه بار دیگه امتحان می‌کنیم؛ سرور گاهی داده‌ی ناقص برمی‌گردونه.
+  await tgjuPass();
+  if (!haveAll()) { await new Promise(r => setTimeout(r, 700)); await tgjuPass(); }
+  if (!M.vals.usd) {
+    // آخرین راه: دلار معادل تتر از صرافی‌های رمزارز
+    try {
+      const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls');
+      const s2 = (j.stats || {})['usdt-rls'];
+      if (s2) { mkSet('usd', pnum(s2.latest) / 10, pnum(s2.dayChange)); got++; }
+    } catch (e) { errs.push('nobitex-usd'); }
+  }
+  // ارزهای دیجیتال محبوب جهانی: نوبیتکس، بعد والکس
   try {
-    const j = await fetchJSON('https://call5.tgju.org/ajax.json');
-    const tg = (key, id, div) => {
-      try {
-        const o = j[key]; if (!o) return false;
-        const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
-        const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
-        mkSet(id, p, ch); got++; return true;
-      } catch (e) { return false; }
-    };
-    gotUsd = tg('price_dollar_rl', 'usd', 10);
-    tg('price_eur', 'eur', 10);
-    gotG18 = tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
-    tg('sekee', 'sekee', 10);
-  } catch (e) { errs.push('tgju'); }
-  // ۲) کریپتو (و دلار اگه tgju جواب نداد): نوبیتکس، بعد والکس
-  try {
-    const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=btc,eth,usdt,ton,trx&dstCurrency=rls,usdt');
+    const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=btc,eth,bnb&dstCurrency=usdt');
     const st = j.stats || {};
-    if (!gotUsd && st['usdt-rls']) { mkSet('usd', pnum(st['usdt-rls'].latest) / 10, pnum(st['usdt-rls'].dayChange)); got++; gotUsd = true; }
-    ['btc', 'eth', 'ton', 'trx'].forEach(id => { const s = st[id + '-usdt']; if (s) { mkSet(id, pnum(s.latest), pnum(s.dayChange)); got++; } });
+    ['btc', 'eth', 'bnb'].forEach(id => { const s2 = st[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
   } catch (e) {
     errs.push('nobitex');
     try {
       const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
       const g = k => sy[k] && sy[k].stats;
-      if (!gotUsd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; gotUsd = true; }
-      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['ton', 'TONUSDT'], ['trx', 'TRXUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
+      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['bnb', 'BNBUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
     } catch (e2) { errs.push('wallex'); }
   }
-  // ۳) انس جهانی (و طلای ۱۸ تئوری فقط اگه قیمت واقعی نیومد)
-  try {
-    const j = await fetchJSON('https://api.gold-api.com/price/XAU');
-    if (j && j.price) {
-      const old = (M.vals.ons || {}).p; mkSet('ons', pnum(j.price), old ? (pnum(j.price) - old) / old * 100 : null); got++;
-      if (!gotG18 && M.vals.usd) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); M.vals.g18.est = 1; got++; }
-    }
-  } catch (e) { errs.push('gold'); }
   M.status = got ? 'ok' : 'err'; M.err = errs.join(', ');
   if (got) { M.updated = Date.now(); mkSave(); }
   mkPaint(true);
@@ -1144,12 +1148,12 @@ function viewMarket(m) {
   let h = head(m) + tickerHtml();
   h += `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">قیمت لحظه‌ای</h2><button class="btn sm" data-a="mkrefresh">بروزرسانی</button></div><div class="meta"><span id="mk-st">${mkStatus()}</span></div>`;
   h += it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و کریپتو از نوبیتکس. اگه منبع اصلی جواب نده، دلار از تتر و طلای ۱۸ تئوری (برچسب «تخمینی») نشون داده می‌شه. موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
+  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
 function widgetMarket() {
-  const it = mkItems().filter(x => ['usd', 'g18', 'btc', 'ons'].includes(x.id)).slice(0, 4);
+  const it = mkItems().filter(x => ['usd', 'eur', 'g18', 'sekee'].includes(x.id)).slice(0, 4);
   return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">بازار</h2><button class="lnk" data-a="tab" data-id="market" style="background:none;border:0;color:var(--gold)">همه</button></div>${it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. توی تب بازار بروزرسانی کن.</div>'}</div>`;
 }
 const cuTimers = new Map();
