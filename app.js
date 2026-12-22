@@ -252,7 +252,8 @@ async function listenNative() {
     if (text) submit(text, true); else toast('گفتار دریافت نشد؛ دوباره امتحان کن یا تایپ کن.');
   };
   try {
-    plug = window.Capacitor.registerPlugin('SpeechRecognition');
+    plug = window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+    if (!plug) { toast('پلاگین میکروفون روی این ساخت وجود نداره (نیاز به ساخت مجدد دارد).'); return; }
     if (rec) { await plug.stop(); return; }
     if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
     me = { native: true }; rec = me;
@@ -1044,7 +1045,8 @@ try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeo
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
 async function fetchJSON(url) {
   const parsed = new URL(url);
-  if (parsed.protocol !== 'https:' || !['api.nobitex.ir','api.wallex.ir','api.gold-api.com','call5.tgju.org'].includes(parsed.hostname)) throw new Error('untrusted market host');
+  const okHost = parsed.hostname === 'api.nobitex.ir' || parsed.hostname === 'api.wallex.ir' || parsed.hostname === 'api.gold-api.com' || /^call\d+\.tgju\.org$/.test(parsed.hostname);
+  if (parsed.protocol !== 'https:' || !okHost) throw new Error('untrusted market host');
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
   try {
     const r = await fetch(parsed.href, { signal: ac.signal, cache: 'no-store', credentials: 'omit', mode: 'cors' });
@@ -1069,34 +1071,43 @@ async function refreshMarkets(manual) {
   let got = 0, errs = [];
   const need = ['usd', 'eur', 'g18', 'sekee'];
   const haveAll = () => need.every(id => M.vals[id]);
-  async function tgjuPass() {
-    try {
-      const j = await fetchJSON('https://call5.tgju.org/ajax.json');
-      const tg = (key, id, div) => {
-        try {
-          const o = j[key]; if (!o) return false;
-          const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
-          const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
-          mkSet(id, p, ch); got++; return true;
-        } catch (e) { return false; }
-      };
-      if (!M.vals.usd) tg('price_dollar_rl', 'usd', 10);
-      if (!M.vals.eur) tg('price_eur', 'eur', 10);
-      if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
-      if (!M.vals.sekee) tg('sekee', 'sekee', 10);
-    } catch (e) { errs.push('tgju'); }
+  const MIRRORS = ['call5', 'call4', 'call3', 'call6', 'call1'];
+  async function tgjuOnce(host) {
+    const j = await fetchJSON(`https://${host}.tgju.org/ajax.json`);
+    const tg = (key, id, div) => {
+      try {
+        const o = j[key]; if (!o) return false;
+        const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
+        const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
+        mkSet(id, p, ch); got++; return true;
+      } catch (e) { return false; }
+    };
+    if (!M.vals.usd) tg('price_dollar_rl', 'usd', 10);
+    if (!M.vals.eur) tg('price_eur', 'eur', 10);
+    if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
+    if (!M.vals.sekee) tg('sekee', 'sekee', 10);
   }
-  // منبع اصلی: tgju (بازار آزاد ایران، به تومان). اگه بار اول بعضی قیمت‌ها
-  // نیومدن، یه بار دیگه امتحان می‌کنیم؛ سرور گاهی داده‌ی ناقص برمی‌گردونه.
-  await tgjuPass();
-  if (!haveAll()) { await new Promise(r => setTimeout(r, 700)); await tgjuPass(); }
+  // منبع اصلی: tgju (بازار آزاد ایران، به تومان). چون بعضی وقتا یه آدرس
+  // مشخصش جواب نمی‌ده (فیلترینگ/اپراتور)، چندتا آدرس جایگزین رو پشت سر هم
+  // امتحان می‌کنیم تا همه‌ی قیمت‌ها بیان یا آدرس‌ها تموم بشن.
+  for (const host of MIRRORS) {
+    if (haveAll()) break;
+    try { await tgjuOnce(host); } catch (e) { errs.push('tgju-' + host); }
+  }
   if (!M.vals.usd) {
-    // آخرین راه: دلار معادل تتر از صرافی‌های رمزارز
+    // آخرین راه برای دلار: معادل تتر از صرافی‌های رمزارز
     try {
       const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls');
       const s2 = (j.stats || {})['usdt-rls'];
       if (s2) { mkSet('usd', pnum(s2.latest) / 10, pnum(s2.dayChange)); got++; }
     } catch (e) { errs.push('nobitex-usd'); }
+  }
+  if (!M.vals.g18 && M.vals.usd) {
+    // آخرین راه برای طلای ۱۸: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
+    try {
+      const j = await fetchJSON('https://api.gold-api.com/price/XAU');
+      if (j && j.price) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); M.vals.g18.est = 1; got++; }
+    } catch (e) { errs.push('gold'); }
   }
   // ارزهای دیجیتال محبوب جهانی: نوبیتکس، بعد والکس
   try {
@@ -1148,7 +1159,7 @@ function viewMarket(m) {
   let h = head(m) + tickerHtml();
   h += `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">قیمت لحظه‌ای</h2><button class="btn sm" data-a="mkrefresh">بروزرسانی</button></div><div class="meta"><span id="mk-st">${mkStatus()}</span></div>`;
   h += it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
+  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلای ۱۸ از روی انس جهانی تخمین زده می‌شه (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
