@@ -1094,13 +1094,27 @@ async function refreshMarkets(manual) {
     if (haveAll()) break;
     try { await tgjuOnce(host); } catch (e) { errs.push('tgju-' + host); }
   }
-  if (!M.vals.usd) {
-    // آخرین راه برای دلار: معادل تتر از صرافی‌های رمزارز
-    try {
-      const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls');
-      const s2 = (j.stats || {})['usdt-rls'];
+  // یک درخواست کامل به نوبیتکس (بدون فیلتر) برای همه‌ی بازارها؛ هم کریپتو
+  // (بیت‌کوین/اتریوم/بایننس‌کوین به دلار) و هم، اگه دلار هنوز نیومده، معادل
+  // تتر به تومان به‌عنوان آخرین راه برای دلار.
+  let nobitexStats = null;
+  try {
+    const j = await fetchJSON('https://api.nobitex.ir/market/stats');
+    nobitexStats = j.stats || null;
+  } catch (e) { errs.push('nobitex'); }
+  if (nobitexStats) {
+    ['btc', 'eth', 'bnb'].forEach(id => { const s2 = nobitexStats[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
+    if (!M.vals.usd) {
+      const s2 = nobitexStats['usdt-rls'] || nobitexStats['usdt-irr'];
       if (s2) { mkSet('usd', pnum(s2.latest) / 10, pnum(s2.dayChange)); got++; }
-    } catch (e) { errs.push('nobitex-usd'); }
+    }
+  } else {
+    try {
+      const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
+      const g = k => sy[k] && sy[k].stats;
+      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['bnb', 'BNBUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
+      if (!M.vals.usd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
+    } catch (e2) { errs.push('wallex'); }
   }
   if (!M.vals.g18 && M.vals.usd) {
     // آخرین راه برای طلای ۱۸: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
@@ -1108,19 +1122,6 @@ async function refreshMarkets(manual) {
       const j = await fetchJSON('https://api.gold-api.com/price/XAU');
       if (j && j.price) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); M.vals.g18.est = 1; got++; }
     } catch (e) { errs.push('gold'); }
-  }
-  // ارزهای دیجیتال محبوب جهانی: نوبیتکس، بعد والکس
-  try {
-    const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=btc,eth,bnb&dstCurrency=usdt');
-    const st = j.stats || {};
-    ['btc', 'eth', 'bnb'].forEach(id => { const s2 = st[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
-  } catch (e) {
-    errs.push('nobitex');
-    try {
-      const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
-      const g = k => sy[k] && sy[k].stats;
-      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['bnb', 'BNBUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
-    } catch (e2) { errs.push('wallex'); }
   }
   M.status = got ? 'ok' : 'err'; M.err = errs.join(', ');
   if (got) { M.updated = Date.now(); mkSave(); }
