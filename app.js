@@ -1072,10 +1072,12 @@ async function refreshMarkets(manual) {
   try {
     const j = await fetchJSON('https://call5.tgju.org/ajax.json');
     const tg = (key, id, div) => {
-      const o = j[key]; if (!o) return false;
-      const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
-      const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
-      mkSet(id, p, ch); got++; return true;
+      try {
+        const o = j[key]; if (!o) return false;
+        const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
+        const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
+        mkSet(id, p, ch); got++; return true;
+      } catch (e) { return false; }
     };
     gotUsd = tg('price_dollar_rl', 'usd', 10);
     tg('price_eur', 'eur', 10);
