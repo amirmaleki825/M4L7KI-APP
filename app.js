@@ -4,7 +4,8 @@ const KEY = 'm4l7ki.v1';
 const DEF = {
   name: 'امیر', widgets: null, manual: [], notif: { on: false, brief: '08:00', taskMin: 10, lastBrief: '', fired: {} }, income: 2500000, payday: 7,
   pcts: { food: 35, transport: 12, phone: 8, home: 8, fun: 10, other: 12 },
-  voiceReply: true
+  voiceReply: true,
+  tg: { token: '', chat: '', on: false }
 };
 const PLAN_DEF = { tasks: [], habits: [], mood: {}, routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
 const clonePlan = () => JSON.parse(JSON.stringify(PLAN_DEF));
@@ -37,7 +38,7 @@ function cleanSettings(raw) {
   const pcts = {}; for (const c of CATS) pcts[c.id] = Math.max(0, Math.min(100, Number(x.pcts && x.pcts[c.id]) || 0));
   const manual = Array.isArray(x.manual) ? x.manual.slice(0,100).filter(v => v && typeof v === 'object' && String(v.n || '').trim() && Number.isFinite(+v.p) && +v.p > 0 && +v.p <= 1e15).map(v => ({ id:String(v.id||uid()).slice(0,80), n:String(v.n).slice(0,80), p:+v.p })) : [];
   const notif = x.notif && typeof x.notif === 'object' ? x.notif : {};
-  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:'', fired:{} }, pin:null, salt:'' };
+  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:'', fired:{} }, pin:null, salt:'', tg: (x.tg && typeof x.tg === 'object') ? { token:String(x.tg.token||'').slice(0,120), chat:String(x.tg.chat||'').slice(0,40), on:!!x.tg.on } : { token:'', chat:'', on:false } };
 }
 const D = { settings: JSON.parse(JSON.stringify(DEF)), entries: [], plan: clonePlan() };
 const UI = { tab: 'dash', sub: 'home', enter: true, pday: null, q: '', f: 'all', pending: null, locked: false, hiddenAt: 0 };
@@ -238,7 +239,42 @@ function setMic(on) {
   mic.classList.toggle('on', on);
   mic.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
+const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+async function listenNative() {
+  const inp = $('#cmd');
+  const plug = window.Capacitor.registerPlugin('SpeechRecognition');
+  if (rec) { try { await plug.stop(); } catch (_) {} return; }
+  if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+  const me = { native: true }; rec = me;
+  let heard = '', handles = [];
+  const cleanup = () => { handles.forEach(h => { try { h.remove(); } catch (_) {} }); handles = []; };
+  const finish = () => {
+    if (rec !== me) return;
+    rec = null; setMic(false); cleanup();
+    const text = (heard || inp.value || '').trim(); inp.value = '';
+    if (text) submit(text, true); else toast('گفتار دریافت نشد؛ دوباره امتحان کن یا تایپ کن.');
+  };
+  try {
+    const av = await plug.available();
+    if (!av || !av.available) { rec = null; toast('تشخیص گفتار روی این گوشی فعال نیست؛ برنامهٔ Google رو آپدیت کن یا از میکروفون کیبورد استفاده کن.'); inp.focus(); return; }
+    let perm = await plug.checkPermissions();
+    if (!perm || perm.speechRecognition !== 'granted') perm = await plug.requestPermissions();
+    if (!perm || perm.speechRecognition !== 'granted') { rec = null; toast('اجازهٔ میکروفون داده نشده؛ از تنظیمات گوشی > برنامه‌ها > M4L7KI > دسترسی‌ها فعالش کن.'); return; }
+    handles.push(await plug.addListener('partialResults', d => {
+      const m = d && d.matches && d.matches[0]; if (m) { heard = String(m).trim(); inp.value = heard; }
+    }));
+    handles.push(await plug.addListener('listeningState', d => {
+      if (d && d.status === 'stopped') setTimeout(finish, 250);
+    }));
+    setMic(true); toast('در حال شنیدن… صحبت کن');
+    await plug.start({ language: 'fa-IR', maxResults: 1, partialResults: true, popup: false });
+  } catch (e) {
+    if (rec === me) { rec = null; setMic(false); cleanup(); }
+    toast('میکروفون شروع نشد؛ مطمئن شو برنامهٔ Google و بستهٔ زبان فارسی روی گوشی نصبه.');
+  }
+}
 function listen() {
+  if (isNativeApp()) return listenNative();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const inp = $('#cmd');
   if (!SR) {
@@ -301,8 +337,57 @@ function removeEntry(id) {
   const r = D.entries.find(e => e.id === id);
   D.entries = D.entries.filter(e => e.id !== id); persist(); render(); return r;
 }
+/* ---------- Telegram sync (across this user's own devices) ---------- */
+const TGQ = 'm4l7ki.tgq';
+function tgQueueGet() { try { const a = JSON.parse(localStorage.getItem(TGQ) || '[]'); return Array.isArray(a) ? a.slice(-200) : []; } catch (e) { return []; } }
+function tgQueueSet(a) { try { localStorage.setItem(TGQ, JSON.stringify(a.slice(-200))); } catch (e) {} }
+function tgPush(text) {
+  if (!D.settings.tg || !D.settings.tg.on || !D.settings.tg.token || !D.settings.tg.chat) return;
+  const q = tgQueueGet(); q.push({ id: uid(), text, ts: Date.now() }); tgQueueSet(q);
+  tgFlush();
+}
+let tgFlushing = false;
+async function tgSendRaw(token, chat, text) {
+  const url = 'https://api.telegram.org/bot' + token + '/sendMessage';
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 10000);
+  try {
+    const r = await fetch(url, {
+      method: 'POST', signal: ac.signal, cache: 'no-store', credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, text, disable_notification: true })
+    });
+    const data = await r.json().catch(() => null);
+    return !!(data && data.ok);
+  } finally { clearTimeout(to); }
+}
+async function tgFlush() {
+  const s = D.settings.tg;
+  if (tgFlushing || !s || !s.on || !s.token || !s.chat) return;
+  let q = tgQueueGet(); if (!q.length) return;
+  tgFlushing = true;
+  try {
+    while (q.length) {
+      const item = q[0];
+      let ok = false;
+      try { ok = await tgSendRaw(s.token, s.chat, item.text); } catch (e) { ok = false; }
+      if (!ok) break;
+      q.shift(); tgQueueSet(q);
+    }
+  } finally { tgFlushing = false; }
+}
+function tgLine(e) {
+  const d = new Date(e.ts);
+  const when = fmtDay(d) + ' ' + fmtTime(d);
+  return `${e.type === 'in' ? '🟢 واریزی' : '🔴 خرج'} · ${fmt(e.amt)} تومان\n${catName(e.cat)}${e.note ? ' · ' + e.note : ''}\n${when}`;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tgFlush(); });
+window.addEventListener('online', tgFlush);
+setInterval(() => { if (D.settings.tg && D.settings.tg.on) tgFlush(); }, 45000);
+setTimeout(() => { if (D.settings.tg && D.settings.tg.on) tgFlush(); }, 2000);
+
 function saveEntry(e, fromVoice) {
   addEntry(e);
+  tgPush(tgLine(e));
   const m = compute();
   const line = `${e.type === 'in' ? '+' : '−'}${fmt(e.amt)} ثبت شد (${catName(e.cat)}). باقی‌مانده: ${fmt(m.balance)}`;
   toast(line, () => removeEntry(e.id));
@@ -520,6 +605,12 @@ function viewSettings(m) {
   <div class="card"><h2>روال ثابت روزانه</h2><textarea id="routine-text" rows="8">${esc(D.plan.routine.map(r => r[0] + ' ' + r[1]).join('\n'))}</textarea><p class="hint">هر خط: ساعت و عنوان، مثل ۰۷:۰۰ ورزش</p><button class="btn" data-a="saveroutine">ذخیرهٔ روال</button></div>
   <div class="card"><h2>ویجت‌های داشبورد</h2>${widgetList().map(([id, on], i, arr) => `<div class="sw"><label><input type="checkbox" ${on ? 'checked' : ''} data-a="wtog" data-id="${id}"> ${WIDGETS[id]}</label><span class="line" style="gap:6px"><button class="ib" style="width:34px;height:34px" data-a="wup" data-id="${id}" ${i === 0 ? 'disabled' : ''} aria-label="بالا">↑</button><button class="ib" style="width:34px;height:34px" data-a="wdn" data-id="${id}" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="پایین">↓</button></span></div>`).join('')}<p class="hint">ویجت‌ها داخل برنامه‌ان. ویجت روی صفحهٔ اصلی گوشی فقط با برنامهٔ اندرویدی واقعی ممکنه.</p></div>
   <div class="card"><h2>اعلان‌ها</h2>${!('Notification' in window) ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && Notification.permission === 'granted' ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
+  <div class="card"><h2>سینک خودکار با تلگرام (بین گوشی‌های خودت)</h2>
+    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" value="${esc(s.tg.token||'')}" placeholder="از BotFather"></div>
+    <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" value="${esc(s.tg.chat||'')}" placeholder="مثلاً -1001234567890"></div>
+    <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${s.tg.on ? 'checked' : ''} data-a="tgtoggle"></div>
+    <div class="line"><button class="btn" data-a="tgsave">ذخیره</button><button class="btn ghost sm" data-a="tgtest">تست ارسال</button></div>
+    <p class="hint">${s.tg.on ? 'فعاله: هر ثبت تازه (وقتی گوشی به اینترنت وصل باشه) خودکار به اون چت می‌ره.' : 'خاموشه.'} توکن فقط روی همین گوشی ذخیره می‌شه.</p></div>
   <div class="card"><h2>صدا و امنیت</h2>
     <div class="sw"><label for="vr">جواب صوتی بعد از ثبت (اگه گوشی صدای فارسی داشته باشه)</label><input id="vr" type="checkbox" ${s.voiceReply ? 'checked' : ''} data-a="vr"></div></div>
   <div class="card"><h2>پشتیبان و انتقال</h2>
@@ -938,8 +1029,10 @@ function localPlanFallback(text, dayKey) {
 
 /* ---------- markets: gold, dollar, crypto ---------- */
 const MK = [
-  { id: 'usd', n: 'دلار (معادل تتر)', u: 'تومان', est: 0 },
-  { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 1 },
+  { id: 'usd', n: 'دلار آزاد', u: 'تومان', est: 0 },
+  { id: 'eur', n: 'یورو', u: 'تومان', est: 0 },
+  { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0 },
+  { id: 'sekee', n: 'سکه امامی', u: 'تومان', est: 0 },
   { id: 'ons', n: 'انس جهانی طلا', u: 'دلار', est: 0 },
   { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0 },
   { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0 },
@@ -948,11 +1041,11 @@ const MK = [
 ];
 const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
-try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,{p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts}])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
+try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
 async function fetchJSON(url) {
   const parsed = new URL(url);
-  if (parsed.protocol !== 'https:' || !['api.nobitex.ir','api.wallex.ir','api.gold-api.com'].includes(parsed.hostname)) throw new Error('untrusted market host');
+  if (parsed.protocol !== 'https:' || !['api.nobitex.ir','api.wallex.ir','api.gold-api.com','call5.tgju.org'].includes(parsed.hostname)) throw new Error('untrusted market host');
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
   try {
     const r = await fetch(parsed.href, { signal: ac.signal, cache: 'no-store', credentials: 'omit', mode: 'cors' });
@@ -974,26 +1067,42 @@ function mkSet(id, p, ch) {
 async function refreshMarkets(manual) {
   if (M.status === 'loading') return;
   M.status = 'loading'; mkPaint();
-  let got = 0, errs = [];
+  let got = 0, errs = [], gotUsd = false, gotG18 = false;
+  // ۱) منبع اصلی: tgju (قیمت‌های بازار آزاد ایران، به ریال → تومان)
+  try {
+    const j = await fetchJSON('https://call5.tgju.org/ajax.json');
+    const tg = (key, id, div) => {
+      const o = j[key]; if (!o) return false;
+      const p = pnum(o.p) / (div || 1); if (!isFinite(p) || p <= 0) return false;
+      const pct = pnum(o.dp), ch = isFinite(pct) ? (o.dt === 'low' ? -Math.abs(pct) : Math.abs(pct)) : null;
+      mkSet(id, p, ch); got++; return true;
+    };
+    gotUsd = tg('price_dollar_rl', 'usd', 10);
+    tg('price_eur', 'eur', 10);
+    gotG18 = tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
+    tg('sekee', 'sekee', 10);
+  } catch (e) { errs.push('tgju'); }
+  // ۲) کریپتو (و دلار اگه tgju جواب نداد): نوبیتکس، بعد والکس
   try {
     const j = await fetchJSON('https://api.nobitex.ir/market/stats?srcCurrency=btc,eth,usdt,ton,trx&dstCurrency=rls,usdt');
     const st = j.stats || {};
-    if (st['usdt-rls']) { mkSet('usd', pnum(st['usdt-rls'].latest) / 10, pnum(st['usdt-rls'].dayChange)); got++; }
+    if (!gotUsd && st['usdt-rls']) { mkSet('usd', pnum(st['usdt-rls'].latest) / 10, pnum(st['usdt-rls'].dayChange)); got++; gotUsd = true; }
     ['btc', 'eth', 'ton', 'trx'].forEach(id => { const s = st[id + '-usdt']; if (s) { mkSet(id, pnum(s.latest), pnum(s.dayChange)); got++; } });
   } catch (e) {
     errs.push('nobitex');
     try {
       const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
       const g = k => sy[k] && sy[k].stats;
-      if (g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
+      if (!gotUsd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; gotUsd = true; }
       [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['ton', 'TONUSDT'], ['trx', 'TRXUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
     } catch (e2) { errs.push('wallex'); }
   }
+  // ۳) انس جهانی (و طلای ۱۸ تئوری فقط اگه قیمت واقعی نیومد)
   try {
     const j = await fetchJSON('https://api.gold-api.com/price/XAU');
     if (j && j.price) {
       const old = (M.vals.ons || {}).p; mkSet('ons', pnum(j.price), old ? (pnum(j.price) - old) / old * 100 : null); got++;
-      if (M.vals.usd) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); got++; }
+      if (!gotG18 && M.vals.usd) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); M.vals.g18.est = 1; got++; }
     }
   } catch (e) { errs.push('gold'); }
   M.status = got ? 'ok' : 'err'; M.err = errs.join(', ');
@@ -1033,7 +1142,7 @@ function viewMarket(m) {
   let h = head(m) + tickerHtml();
   h += `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">قیمت لحظه‌ای</h2><button class="btn sm" data-a="mkrefresh">بروزرسانی</button></div><div class="meta"><span id="mk-st">${mkStatus()}</span></div>`;
   h += it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار از قیمت تتر در بازار رمزارز گرفته می‌شه. طلای ۱۸ عیار محاسبهٔ تئوری از انس جهانی و دلار است و حباب بازار توش نیست. برای سکه، یورو و موارد دیگه از پایین ثبت دستی بساز.</p></div>`;
+  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و کریپتو از نوبیتکس. اگه منبع اصلی جواب نده، دلار از تتر و طلای ۱۸ تئوری (برچسب «تخمینی») نشون داده می‌شه. موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
@@ -1121,6 +1230,16 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'notifon') enableNotif();
   else if (b.dataset.a === 'notifoff') { (D.settings.notif = D.settings.notif || {}).on = false; persist(); render(); }
+  else if (b.dataset.a === 'tgsave') {
+    const t = $('#tgtoken').value.trim(), c = $('#tgchat').value.trim();
+    D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: D.settings.tg.on }; persist(); toast('ذخیره شد');
+  }
+  else if (b.dataset.a === 'tgtoggle') { D.settings.tg.on = b.checked; persist(); render(); if (b.checked) tgFlush(); }
+  else if (b.dataset.a === 'tgtest') {
+    const s = D.settings.tg;
+    if (!s.token || !s.chat) { toast('اول توکن و آیدی چت رو وارد و ذخیره کن'); }
+    else { toast('در حال ارسال…'); tgSendRaw(s.token, s.chat, '✅ تست اتصال m4l7ki').then(ok => toast(ok ? 'ارسال شد، کانال رو چک کن' : 'ارسال نشد؛ توکن/آیدی یا اینترنت رو چک کن')); }
+  }
   else if (b.dataset.a === 'notifsave') { const s = D.settings.notif || (D.settings.notif = {}); s.brief = $('#nbrief').value || '08:00'; s.taskMin = Math.min(120, Math.max(1, intOf($('#nmin').value) || 10)); persist(); toast('ذخیره شد'); }
   else if (b.dataset.a === 'notiftest') showNotif('m4l7ki', briefText(briefData()), 'test');
 });

@@ -1,4 +1,4 @@
-const CACHE = 'm4l7ki-v11';
+const CACHE = 'm4l7ki-v13';
 const ASSETS = ['./', './index.html', './style.css', './parse.js', './app.js', './manifest.webmanifest', './avatar.jpg', './logo.png',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
