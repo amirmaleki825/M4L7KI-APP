@@ -608,7 +608,7 @@ function viewSettings(m) {
     <button class="btn" data-a="savepct">ذخیرهٔ سهم‌ها</button></div>
   <div class="card"><h2>روال ثابت روزانه</h2><textarea id="routine-text" rows="8">${esc(D.plan.routine.map(r => r[0] + ' ' + r[1]).join('\n'))}</textarea><p class="hint">هر خط: ساعت و عنوان، مثل ۰۷:۰۰ ورزش</p><button class="btn" data-a="saveroutine">ذخیرهٔ روال</button></div>
   <div class="card"><h2>ویجت‌های داشبورد</h2>${widgetList().map(([id, on], i, arr) => `<div class="sw"><label><input type="checkbox" ${on ? 'checked' : ''} data-a="wtog" data-id="${id}"> ${WIDGETS[id]}</label><span class="line" style="gap:6px"><button class="ib" style="width:34px;height:34px" data-a="wup" data-id="${id}" ${i === 0 ? 'disabled' : ''} aria-label="بالا">↑</button><button class="ib" style="width:34px;height:34px" data-a="wdn" data-id="${id}" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="پایین">↓</button></span></div>`).join('')}<p class="hint">ویجت‌ها داخل برنامه‌ان. ویجت روی صفحهٔ اصلی گوشی فقط با برنامهٔ اندرویدی واقعی ممکنه.</p></div>
-  <div class="card"><h2>اعلان‌ها</h2>${!('Notification' in window) ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && Notification.permission === 'granted' ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
+  <div class="card"><h2>اعلان‌ها</h2>${!notifSupported() ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && canNotify() ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
   <div class="card"><h2>سینک خودکار با تلگرام (بین گوشی‌های خودت)</h2>
     <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" value="${esc(s.tg.token||'')}" placeholder="از BotFather"></div>
     <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" value="${esc(s.tg.chat||'')}" placeholder="مثلاً -1001234567890"></div>
@@ -1294,17 +1294,20 @@ async function refreshNews(manual) {
   const paths = [
     'https://akharinkhabar.ir/feed/', 'https://akharinkhabar.ir/feed', 'https://akharinkhabar.ir/rss',
     'https://akharinkhabar.ir/?feed=rss2', 'https://www.akharinkhabar.ir/feed/', 'https://www.akharinkhabar.ir/feed',
-    'https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa'
+    'https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa',
+    'https://news.google.com/rss/headlines/section/topic/NATION?hl=fa&gl=IR&ceid=IR:fa'
   ];
+  const hasFa = t => /[\u0600-\u06FF]/.test(t);
   let items = [];
   for (const u of paths) {
     try {
       const xml = await fetchText(u);
       const doc = new DOMParser().parseFromString(xml, 'text/xml');
       if (doc.querySelector('parsererror')) continue;
-      items = Array.from(doc.querySelectorAll('item > title, entry > title')).slice(0, 6).map(n => (n.textContent || '').trim()).filter(Boolean);
-      if (u.includes('news.google.com')) items = items.map(t => t.replace(/\s-\s[^-]+$/, ''));
-      if (items.length) break;
+      let got2 = Array.from(doc.querySelectorAll('item > title, entry > title')).slice(0, 8).map(n => (n.textContent || '').trim()).filter(Boolean);
+      if (u.includes('news.google.com')) got2 = got2.map(t => t.replace(/\s-\s[^-]+$/, '').trim());
+      got2 = got2.filter(hasFa).slice(0, 6); // فقط تیتر فارسی؛ اگه فید انگلیسی بود رد می‌شه
+      if (got2.length) { items = got2; break; }
     } catch (e) {}
   }
   if (items.length) { NW.items = items; NW.updated = Date.now(); NW.status = 'ok'; nwSave(); }
@@ -1338,9 +1341,17 @@ document.addEventListener('click', ev => {
 });
 
 /* ---------- notifications + daily brief ---------- */
-const canNotify = () => 'Notification' in window && Notification.permission === 'granted' && (D.settings.notif || {}).on;
+// توی اپ اندرویدی بسته‌شده، window.Notification معمولاً اصلاً وجود نداره؛
+// برای همین از پلاگین بومی LocalNotifications استفاده می‌کنیم و فقط توی
+// مرورگر معمولی (برای تست) به Notification وب برمی‌گردیم.
+function lnPlug() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications; }
+function lnId(tag) { let h = 0; const s = String(tag || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (Math.abs(h) % 2147483000) || 1; }
+const notifSupported = () => isNativeApp() ? true : ('Notification' in window);
+const canNotify = () => { const s = D.settings.notif || {}; if (!s.on) return false; return isNativeApp() ? !!lnPlug() : ('Notification' in window && Notification.permission === 'granted'); };
 async function showNotif(title, body, tag) {
   try {
+    const plug = lnPlug();
+    if (plug) { await plug.schedule({ notifications: [{ id: lnId(tag || title), title, body, schedule: { at: new Date(Date.now() + 300) } }] }); return; }
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
     const opt = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'fa', vibrate: [120, 60, 120] };
     if (reg) await reg.showNotification(title, opt); else new Notification(title, opt);
@@ -1365,12 +1376,18 @@ function snapBrief() {
   }, 1500);
 }
 async function enableNotif() {
-  if (!('Notification' in window)) { toast('این مرورگر اعلان رو پشتیبانی نمی‌کنه'); return; }
-  let r; try { r = await Notification.requestPermission(); } catch (e) { r = 'denied'; }
-  if (r !== 'granted') { toast('اجازهٔ اعلان داده نشد. از تنظیمات مرورگر فعالش کن.'); return; }
+  const plug = lnPlug();
+  if (plug) {
+    let perm; try { perm = await plug.requestPermissions(); } catch (e) { perm = { display: 'denied' }; }
+    if (perm.display !== 'granted') { toast('اجازهٔ اعلان داده نشد. از تنظیمات گوشی برای m4l7ki فعالش کن.'); return; }
+    try { await plug.createChannel({ id: 'm4l7ki', name: 'm4l7ki', importance: 4 }); } catch (e) {}
+  } else if ('Notification' in window) {
+    let r; try { r = await Notification.requestPermission(); } catch (e) { r = 'denied'; }
+    if (r !== 'granted') { toast('اجازهٔ اعلان داده نشد. از تنظیمات مرورگر فعالش کن.'); return; }
+  } else { toast('این دستگاه/مرورگر اعلان رو پشتیبانی نمی‌کنه'); return; }
   D.settings.notif = { on: true, brief: '08:00', taskMin: 10, lastBrief: '', fired: {}, ...(D.settings.notif || {}), on: true };
   persist();
-  try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync) await reg.periodicSync.register('m4l7ki-brief', { minInterval: 12 * 3600 * 1000 }); } catch (e) {}
+  if (!plug) { try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync) await reg.periodicSync.register('m4l7ki-brief', { minInterval: 12 * 3600 * 1000 }); } catch (e) {} }
   showNotif('m4l7ki', 'اعلان‌ها فعال شد.', 'hello'); render(); snapBrief();
 }
 function checkNotifs() {
