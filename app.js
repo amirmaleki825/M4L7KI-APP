@@ -8,7 +8,7 @@ const DEF = {
   tg: { token: '', chat: '', on: false },
   city: { name: 'شیراز', lat: 29.5918, lon: 52.5837 }
 };
-const PLAN_DEF = { tasks: [], habits: [], mood: {}, routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
+const PLAN_DEF = { tasks: [], habits: [], mood: {}, debts: [], routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
 const clonePlan = () => JSON.parse(JSON.stringify(PLAN_DEF));
 function cleanPlan(r) {
   const src = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
@@ -24,7 +24,16 @@ function cleanPlan(r) {
   }) : [];
   const mood = {}; if (src.mood && typeof src.mood === 'object' && !Array.isArray(src.mood)) Object.entries(src.mood).slice(-400).forEach(([k,v]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isInteger(+v) && +v >= 0 && +v <= 5) mood[k] = +v; });
   const routine = Array.isArray(src.routine) ? src.routine.slice(0,100).filter(x => Array.isArray(x) && /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(x[0]))).map(x => [String(x[0]), String(x[1] || '').slice(0,160)]) : clonePlan().routine;
-  return { ...clonePlan(), tasks, habits, mood, routine, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
+  const debts = Array.isArray(src.debts) ? src.debts.slice(-500).filter(x => x && typeof x === 'object').map(x => ({
+    id: String(x.id || uid()).slice(0,80),
+    ts: Number(x.ts) || 0,
+    person: String(x.person || '').slice(0,60),
+    amt: Math.max(0, Math.min(1e15, Number(x.amt) || 0)),
+    dir: x.dir === 'owed' ? 'owed' : 'owe',
+    note: String(x.note || '').slice(0,300),
+    settled: !!x.settled
+  })).filter(x => x.ts > 0 && x.amt > 0) : [];
+  return { ...clonePlan(), tasks, habits, mood, routine, debts, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
     id: String(x.id || uid()).slice(0,80),
     ts: Number(x.ts) || 0,
     kind: ['wake','sleep','buy','log'].includes(x.kind) ? x.kind : 'log',
@@ -236,6 +245,8 @@ async function speak(t) {
 }
 
 let rec = null;
+let micHandles = []; // سطح ماژول: اگه یه دور قبلی درست جمع نشده باشه، دفعهٔ بعد خودمون پاکش می‌کنیم
+function micCleanup() { micHandles.forEach(h => { try { h.remove(); } catch (_) {} }); micHandles = []; }
 function setMic(on) {
   const mic = $('#mic');
   mic.classList.toggle('on', on);
@@ -244,36 +255,47 @@ function setMic(on) {
 const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 async function listenNative() {
   const inp = $('#cmd');
+  // اگه الان داره گوش میده، همینجا مستقیم تمومش کن؛ منتظر رویداد پلاگین نمون
+  // (باگ اصلی همین بود: اگه رویداد «stopped» نمی‌اومد، rec برای همیشه گیر می‌کرد و میکروفون دیگه کار نمی‌کرد)
+  if (rec) {
+    const was = rec; rec = null; setMic(false); micCleanup(); clearTimeout(was.safety);
+    try { if (was.plug) await was.plug.stop(); } catch (_) {}
+    const text = (was.heard || inp.value || '').trim(); inp.value = '';
+    if (text) submit(text, true);
+    return;
+  }
+  micCleanup();
   toast('در حال بررسی میکروفون…');
-  let plug, me, heard = '', handles = [];
-  const cleanup = () => { handles.forEach(h => { try { h.remove(); } catch (_) {} }); handles = []; };
+  const me = { heard: '', plug: null, safety: null };
   const finish = () => {
-    if (!me || rec !== me) return;
-    rec = null; setMic(false); cleanup();
-    const text = (heard || inp.value || '').trim(); inp.value = '';
+    if (rec !== me) return;
+    clearTimeout(me.safety); rec = null; setMic(false); micCleanup();
+    const text = (me.heard || inp.value || '').trim(); inp.value = '';
     if (text) submit(text, true); else toast('گفتار دریافت نشد؛ دوباره امتحان کن یا تایپ کن.');
   };
   try {
-    plug = window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+    const plug = window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
     if (!plug) { toast('پلاگین میکروفون روی این ساخت وجود نداره (نیاز به ساخت مجدد دارد).'); return; }
-    if (rec) { await plug.stop(); return; }
+    me.plug = plug;
     if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
-    me = { native: true }; rec = me;
+    rec = me;
     const av = await plug.available();
     if (!av || !av.available) { rec = null; toast('تشخیص گفتار روی این گوشی در دسترس نیست (پیام فنی: فعال نبودن available).'); inp.focus(); return; }
     let perm = await plug.checkPermissions();
     if (!perm || perm.speechRecognition !== 'granted') perm = await plug.requestPermissions();
     if (!perm || perm.speechRecognition !== 'granted') { rec = null; toast('اجازهٔ میکروفون داده نشده؛ از تنظیمات گوشی > برنامه‌ها > M4L7KI > دسترسی‌ها فعالش کن.'); return; }
-    handles.push(await plug.addListener('partialResults', d => {
-      const m = d && d.matches && d.matches[0]; if (m) { heard = String(m).trim(); inp.value = heard; }
+    micHandles.push(await plug.addListener('partialResults', d => {
+      const m = d && d.matches && d.matches[0]; if (m) { me.heard = String(m).trim(); if (rec === me) inp.value = me.heard; }
     }));
-    handles.push(await plug.addListener('listeningState', d => {
+    micHandles.push(await plug.addListener('listeningState', d => {
       if (d && d.status === 'stopped') setTimeout(finish, 250);
     }));
     setMic(true); toast('در حال شنیدن… صحبت کن');
+    // حفاظتی: اگه رویداد پایان گوش‌دادن به هر دلیلی نیومد، بعد از ۱۲ ثانیه خودمون آزادش می‌کنیم
+    me.safety = setTimeout(() => { if (rec === me) finish(); }, 12000);
     await plug.start({ language: 'fa-IR', maxResults: 1, partialResults: true, popup: false });
   } catch (e) {
-    if (me && rec === me) { rec = null; setMic(false); cleanup(); }
+    if (rec === me) { clearTimeout(me.safety); rec = null; setMic(false); micCleanup(); }
     toast('خطای میکروفون: ' + String((e && (e.message || e.code || e)) || 'نامشخص'));
   }
 }
@@ -399,6 +421,8 @@ function saveEntry(e, fromVoice) {
 }
 function submit(text, fromVoice) {
   text = (text || '').trim(); if (!text) return;
+  const dbt = debtFromText(text);
+  if (dbt) { addDebt(dbt, fromVoice); return; }
   let p = parseEntry(text);
   if (UI.needAmt && p.amt && !p.cat && p.type === 'out') {
     const na = UI.needAmt; UI.needAmt = null;
@@ -1043,17 +1067,17 @@ const MK = [
   { id: 'aed', n: 'درهم امارات', u: 'تومان', est: 0, grp: 'cur' },
   { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
   { id: 'g24', n: 'طلای ۲۴ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
-  { id: 'sekee', n: 'سکه امامی', u: 'تومان', est: 0, grp: 'gold' },
+  { id: 'silver', n: 'نقره', u: 'تومان / گرم', est: 0, grp: 'gold' },
   { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0, grp: 'crypto' },
   { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0, grp: 'crypto' },
-  { id: 'bnb', n: 'بایننس‌کوین', u: 'دلار', est: 0, grp: 'crypto' }
+  { id: 'not', n: 'نات‌کوین (تلگرام)', u: 'دلار', est: 0, grp: 'crypto' }
 ];
-const MKGRP = { cur: 'ارزهای جهانی', gold: 'طلا و سکه', crypto: 'ارز دیجیتال' };
+const MKGRP = { cur: 'ارزهای جهانی', gold: 'طلا و نقره', crypto: 'ارز دیجیتال' };
 const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
-const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com'];
+const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com', 'www.isna.ir', 'www.mehrnews.com', 'www.irna.ir', 'www.khabaronline.ir', 'www.tabnak.ir', 'www.yjc.ir'];
 function checkHost(url) {
   const parsed = new URL(url);
   const ok = NET_HOSTS.includes(parsed.hostname) || /^call\d+\.tgju\.org$/.test(parsed.hostname);
@@ -1093,7 +1117,7 @@ async function refreshMarkets(manual) {
   if (M.status === 'loading') return;
   M.status = 'loading'; mkPaint();
   let got = 0, errs = [];
-  const need = ['usd', 'eur', 'aed', 'g18', 'g24', 'sekee'];
+  const need = ['usd', 'eur', 'aed', 'g18', 'g24', 'silver'];
   const haveAll = () => need.every(id => M.vals[id]);
   const MIRRORS = ['call5', 'call4', 'call3', 'call6', 'call1'];
   async function tgjuOnce(host) {
@@ -1111,7 +1135,7 @@ async function refreshMarkets(manual) {
     if (!M.vals.aed) tg('price_aed', 'aed', 10);
     if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
     if (!M.vals.g24) tg('geram24', 'g24', 10) || tg('tgju_gold_irg24', 'g24', 10);
-    if (!M.vals.sekee) tg('sekee', 'sekee', 10);
+    if (!M.vals.silver) tg('silver_999', 'silver', 10);
   }
   // منبع اصلی: tgju (بازار آزاد ایران، به تومان). چون بعضی وقتا یه آدرس
   // مشخصش جواب نمی‌ده (فیلترینگ/اپراتور)، چندتا آدرس جایگزین رو پشت سر هم
@@ -1129,16 +1153,17 @@ async function refreshMarkets(manual) {
     nobitexStats = j.stats || null;
   } catch (e) { errs.push('nobitex'); }
   if (nobitexStats) {
-    ['btc', 'eth', 'bnb'].forEach(id => { const s2 = nobitexStats[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
+    ['btc', 'eth', 'not'].forEach(id => { const s2 = nobitexStats[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
     if (!M.vals.usd) {
       const s2 = nobitexStats['usdt-rls'] || nobitexStats['usdt-irr'];
       if (s2) { mkSet('usd', pnum(s2.latest) / 10, pnum(s2.dayChange)); got++; }
     }
-  } else {
+  }
+  if (!M.vals.btc || !M.vals.eth || !M.vals.not || !M.vals.usd) {
     try {
       const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
       const g = k => sy[k] && sy[k].stats;
-      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['bnb', 'BNBUSDT']].forEach(([id, k]) => { if (g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
+      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['not', 'NOTUSDT']].forEach(([id, k]) => { if (!M.vals[id] && g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
       if (!M.vals.usd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
     } catch (e2) { errs.push('wallex'); }
   }
@@ -1152,6 +1177,13 @@ async function refreshMarkets(manual) {
         if (!M.vals.g24) { mkSet('g24', perGram, null); M.vals.g24.est = 1; got++; }
       }
     } catch (e) { errs.push('gold'); }
+  }
+  if (!M.vals.silver && M.vals.usd) {
+    try {
+      const j = await fetchJSON('https://api.gold-api.com/price/XAG');
+      const perGram = j && j.price ? pnum(j.price) / 31.1035 * M.vals.usd.p : null;
+      if (perGram) { mkSet('silver', perGram, null); M.vals.silver.est = 1; got++; }
+    } catch (e) { errs.push('silver'); }
   }
   M.status = got ? 'ok' : 'err'; M.err = errs.join(', ');
   if (got) { M.updated = Date.now(); mkSave(); }
@@ -1198,13 +1230,13 @@ function viewMarket(m) {
   });
   if (manual.length) { any = true; h += `<h3 class="sub-h">دستی</h3><div class="tiles">${manual.map(tileHtml).join('')}</div>`; }
   if (!any) h += '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار، یورو، درهم، طلای ۱۸، طلای ۲۴ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلا از روی انس جهانی تخمین زده می‌شه (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
+  h += `<p class="hint">دلار، یورو، درهم، طلای ۱۸، طلای ۲۴ و نقره از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/نات‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلا و نقره از روی قیمت جهانی تخمین زده می‌شن (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
 function widgetMarket() {
   const it = mkItems(), pick = id => it.find(x => x.id === id);
-  const show = ['usd', 'eur', 'g18', 'sekee', 'btc', 'eth'].map(pick).filter(Boolean);
+  const show = ['usd', 'eur', 'g18', 'silver', 'btc', 'eth'].map(pick).filter(Boolean);
   return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">بازار</h2><button class="lnk" data-a="tab" data-id="market" style="background:none;border:0;color:var(--gold)">همه</button></div>${show.length ? `<div class="tiles">${show.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. توی تب بازار بروزرسانی کن.</div>'}</div>`;
 }
 const cuTimers = new Map();
@@ -1292,8 +1324,12 @@ async function refreshNews(manual) {
   if (NW.status === 'loading') return;
   NW.status = 'loading'; nwPaint();
   const paths = [
+    // سایت‌های داخلی ایران اول، چون از داخل ایران معمولاً بدون فیلتر در دسترسن
+    'https://www.isna.ir/rss', 'https://www.mehrnews.com/rss', 'https://www.irna.ir/rss',
+    'https://www.khabaronline.ir/rss', 'https://www.tabnak.ir/fa/rss/allnews', 'https://www.yjc.ir/fa/rss/allnews',
     'https://akharinkhabar.ir/feed/', 'https://akharinkhabar.ir/feed', 'https://akharinkhabar.ir/rss',
     'https://akharinkhabar.ir/?feed=rss2', 'https://www.akharinkhabar.ir/feed/', 'https://www.akharinkhabar.ir/feed',
+    // گوگل‌نیوز به‌عنوان آخرین راه؛ ممکنه از داخل ایران فیلتر باشه
     'https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa',
     'https://news.google.com/rss/headlines/section/topic/NATION?hl=fa&gl=IR&ceid=IR:fa'
   ];
@@ -1325,6 +1361,7 @@ document.addEventListener('click', ev => {
   const a = b.dataset.a;
   if (a === 'wtrefresh') refreshWeather(true);
   else if (a === 'nwrefresh') refreshNews(true);
+  else if (a === 'debtdone') toggleDebtSettled(b.dataset.id);
   else if (a === 'citysearch') {
     const q = ($('#citysearch') || {}).value; const qq = (q || '').trim();
     if (!qq) { toast('اسم شهر رو بنویس'); return; }
@@ -1421,8 +1458,8 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', debts: 'بدهی و طلب', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
+const WDEF = [['today', 1], ['debts', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
@@ -1448,7 +1485,7 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), debts: widgetDebts, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
@@ -1557,6 +1594,45 @@ function addLog(kind, text, fromVoice) {
   }
   toast(`ثبت شد · ${faDig(hhmm(l.ts))} · ${title}`, () => rmLog(l.id));
   if (fromVoice) speak(kind === 'wake' ? 'صبح بخیر. ساعت بیدار شدنت ثبت شد' : 'ثبت شد');
+}
+
+/* ---------- بدهی و طلب ---------- */
+const DEBT_OWED = /(طلبکار|طلب)/; // طلب = از طرف مقابل باید بگیرم (دارایی من)
+const DEBT_OWE = /(بدهکار|بدهی)/; // بدهی = باید به طرف مقابل بدم (بدهی من)
+const DEBT_STOP = /^(تومن|تومان|هزار|میلیون|میلیارد|ریال|از|به|برای|طلب|طلبم|طلبکار|طلبکارم|بدهی|بدهیم|بدهکار|بدهکارم|دارم|داره|داشتم|داشت|باید|بدم|بدم|بگیرم|بگیرمش|پول|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|و)$/;
+function debtFromText(text) {
+  const t = text.replace(/[.!؟?،,]+$/g, '').trim();
+  const owed = DEBT_OWED.test(t), owe = DEBT_OWE.test(t);
+  if (!owed && !owe) return null;
+  const dir = owed ? 'owed' : 'owe'; // اگه هر دو کلمه بود، طلب رو ترجیح می‌دیم
+  const p = parseEntry(t);
+  const amt = p && p.amt ? p.amt : 0;
+  if (!amt) return null;
+  const words = t.split(/\s+/).filter(w => /^[\u0600-\u06FF]+$/.test(w));
+  const person = words.find(w => !DEBT_STOP.test(w) && w.length >= 2) || '';
+  return { amt, dir, person, note: t };
+}
+function addDebt(d, fromVoice) {
+  D.plan.debts = D.plan.debts || [];
+  const rec = { id: uid(), ts: Date.now(), person: d.person, amt: d.amt, dir: d.dir, note: d.note, settled: false };
+  D.plan.debts.push(rec); persist(); render();
+  const label = d.dir === 'owed' ? 'طلب از' : 'بدهی به';
+  toast(`ثبت شد: ${label} ${d.person || 'یه نفر'} · ${fmt(d.amt)} تومان`, () => { D.plan.debts = D.plan.debts.filter(x => x.id !== rec.id); persist(); render(); });
+  if (fromVoice) speak(`${spokenMoney(d.amt)} ${label} ${d.person || ''} ثبت شد`);
+}
+function toggleDebtSettled(id) { const x = (D.plan.debts || []).find(x => x.id === id); if (x) { x.settled = !x.settled; persist(); render(); } }
+function widgetDebts() {
+  const list = (D.plan.debts || []).filter(x => !x.settled);
+  const owedSum = list.filter(x => x.dir === 'owed').reduce((s, x) => s + x.amt, 0);
+  const oweSum = list.filter(x => x.dir === 'owe').reduce((s, x) => s + x.amt, 0);
+  const rows = list.slice(-8).reverse().map((x, i) => `<div class="trow item" style="--i:${i}">
+    <div><b>${esc(x.person || 'نامشخص')}</b><div class="lbl">${x.dir === 'owed' ? 'طلب از او' : 'بدهی به او'}</div></div>
+    <div class="line" style="gap:8px"><b class="num" style="color:${x.dir === 'owed' ? 'var(--good)' : 'var(--bad)'}">${fmt(x.amt)}</b>
+    <button class="ib" style="width:30px;height:30px" data-a="debtdone" data-id="${x.id}" aria-label="تسویه شد">✔</button></div></div>`).join('');
+  return `<div class="card"><h2 style="margin:0 0 12px">بدهی و طلب</h2>
+  <div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat good"><span class="lbl">جمع طلب من</span><b class="num" style="font-size:22px">${fmt(owedSum)}</b></div>
+  <div class="stat bad"><span class="lbl">جمع بدهی من</span><b class="num" style="font-size:22px">${fmt(oweSum)}</b></div></div>
+  ${rows || '<div class="empty">چیزی ثبت نشده. مثلاً بگو «مرداد ۲۰ تومن طلب».</div>'}</div>`;
 }
 const dayKeyOf = ts => dkey(new Date(ts));
 const hhmm = ts => { const d = new Date(ts), p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()); };
