@@ -5,7 +5,8 @@ const DEF = {
   name: '', widgets: null, manual: [], notif: { on: false, brief: '08:00', taskMin: 10, lastBrief: '', fired: {} }, income: 0, payday: 1,
   pcts: { food: 35, transport: 12, phone: 8, home: 8, fun: 10, other: 12 },
   voiceReply: true,
-  tg: { token: '', chat: '', on: false }
+  tg: { token: '', chat: '', on: false },
+  city: { name: 'شیراز', lat: 29.5918, lon: 52.5837 }
 };
 const PLAN_DEF = { tasks: [], habits: [], mood: {}, routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
 const clonePlan = () => JSON.parse(JSON.stringify(PLAN_DEF));
@@ -38,7 +39,8 @@ function cleanSettings(raw) {
   const pcts = {}; for (const c of CATS) pcts[c.id] = Math.max(0, Math.min(100, Number(x.pcts && x.pcts[c.id]) || 0));
   const manual = Array.isArray(x.manual) ? x.manual.slice(0,100).filter(v => v && typeof v === 'object' && String(v.n || '').trim() && Number.isFinite(+v.p) && +v.p > 0 && +v.p <= 1e15).map(v => ({ id:String(v.id||uid()).slice(0,80), n:String(v.n).slice(0,80), p:+v.p })) : [];
   const notif = x.notif && typeof x.notif === 'object' ? x.notif : {};
-  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:'', fired:{} }, pin:null, salt:'', tg: (x.tg && typeof x.tg === 'object') ? { token:String(x.tg.token||'').slice(0,120), chat:String(x.tg.chat||'').slice(0,40), on:!!x.tg.on } : { token:'', chat:'', on:false } };
+  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:'', fired:{} }, pin:null, salt:'', tg: (x.tg && typeof x.tg === 'object') ? { token:String(x.tg.token||'').slice(0,120), chat:String(x.tg.chat||'').slice(0,40), on:!!x.tg.on } : { token:'', chat:'', on:false },
+    city: (x.city && typeof x.city === 'object' && Number.isFinite(+x.city.lat) && Number.isFinite(+x.city.lon)) ? { name:String(x.city.name||'').slice(0,60)||DEF.city.name, lat:+x.city.lat, lon:+x.city.lon } : DEF.city };
 }
 const D = { settings: JSON.parse(JSON.stringify(DEF)), entries: [], plan: clonePlan() };
 const UI = { tab: 'dash', sub: 'home', enter: true, pday: null, q: '', f: 'all', pending: null, locked: false, hiddenAt: 0 };
@@ -613,6 +615,11 @@ function viewSettings(m) {
     <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${s.tg.on ? 'checked' : ''} data-a="tgtoggle"></div>
     <div class="line"><button class="btn" data-a="tgsave">ذخیره</button><button class="btn ghost sm" data-a="tgtest">تست ارسال</button></div>
     <p class="hint">${s.tg.on ? 'فعاله: هر ثبت تازه (وقتی گوشی به اینترنت وصل باشه) خودکار به اون چت می‌ره.' : 'خاموشه.'} توکن فقط روی همین گوشی ذخیره می‌شه.</p></div>
+  <div class="card"><h2>شهر برای هواشناسی</h2>
+    <p class="hint">شهر فعلی: ${esc((s.city || DEF.city).name)}</p>
+    <div class="line"><input id="citysearch" placeholder="اسم شهر، مثلاً تهران" style="flex:2"><button class="btn ghost sm" data-a="citysearch">جستجو</button></div>
+    <div id="cityresults" class="chips"></div>
+    <p class="hint">اگه برنامه رو به کسی توی شهر دیگه بدی، خودش از همینجا شهرش رو ست می‌کنه.</p></div>
   <div class="card"><h2>صدا و امنیت</h2>
     <div class="sw"><label for="vr">جواب صوتی بعد از ثبت (اگه گوشی صدای فارسی داشته باشه)</label><input id="vr" type="checkbox" ${s.voiceReply ? 'checked' : ''} data-a="vr"></div></div>
   <div class="card"><h2>پشتیبان و انتقال</h2>
@@ -1043,10 +1050,15 @@ const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
-async function fetchJSON(url) {
+const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir'];
+function checkHost(url) {
   const parsed = new URL(url);
-  const okHost = parsed.hostname === 'api.nobitex.ir' || parsed.hostname === 'api.wallex.ir' || parsed.hostname === 'api.gold-api.com' || /^call\d+\.tgju\.org$/.test(parsed.hostname);
-  if (parsed.protocol !== 'https:' || !okHost) throw new Error('untrusted market host');
+  const ok = NET_HOSTS.includes(parsed.hostname) || /^call\d+\.tgju\.org$/.test(parsed.hostname);
+  if (parsed.protocol !== 'https:' || !ok) throw new Error('untrusted host');
+  return parsed;
+}
+async function fetchJSON(url) {
+  const parsed = checkHost(url);
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
   try {
     const r = await fetch(parsed.href, { signal: ac.signal, cache: 'no-store', credentials: 'omit', mode: 'cors' });
@@ -1054,6 +1066,15 @@ async function fetchJSON(url) {
     const data = await r.json();
     if (!data || typeof data !== 'object') throw new Error('invalid response');
     return data;
+  } finally { clearTimeout(to); }
+}
+async function fetchText(url) {
+  const parsed = checkHost(url);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
+  try {
+    const r = await fetch(parsed.href, { signal: ac.signal, cache: 'no-store', credentials: 'omit', mode: 'cors' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return await r.text();
   } finally { clearTimeout(to); }
 }
 const pnum = x => parseFloat(String(x).replace(/,/g, ''));
@@ -1127,7 +1148,7 @@ async function refreshMarkets(manual) {
   if (got) { M.updated = Date.now(); mkSave(); }
   mkPaint(true);
 }
-function fmtP(p, id) { return p >= 1000 ? Math.round(p).toLocaleString('fa-IR') : p.toLocaleString('fa-IR', { maximumFractionDigits: p >= 10 ? 2 : 4 }); }
+function fmtP(p, id) { if (id === 'wt_temp') return faDig(String(Math.round(p))) + '°'; return p >= 1000 ? Math.round(p).toLocaleString('fa-IR') : p.toLocaleString('fa-IR', { maximumFractionDigits: p >= 10 ? 2 : 4 }); }
 function spark(id) {
   const h = M.hist[id] || []; if (h.length < 2) return '<svg class="spark" viewBox="0 0 90 28"></svg>';
   const lo = Math.min(...h), hi = Math.max(...h), rg = hi - lo || 1;
@@ -1197,6 +1218,101 @@ document.addEventListener('submit', ev => {
   (D.settings.manual = D.settings.manual || []).push({ id: 'm' + uid(), n, p }); persist(); render();
 });
 
+/* ---------- weather (آب‌وهوا) ---------- */
+const WT = { temp: null, code: null, hum: null, wind: null, tmax: null, tmin: null, updated: 0, status: 'idle', err: '' };
+const WTKEY = 'm4l7ki.wt';
+try { const r = JSON.parse(localStorage.getItem(WTKEY) || 'null'); if (r && typeof r === 'object' && Number.isFinite(+r.updated) && +r.updated > 0) Object.assign(WT, { temp: +r.temp, code: +r.code, hum: +r.hum, wind: +r.wind, tmax: +r.tmax, tmin: +r.tmin, updated: +r.updated }); } catch (e) {}
+function wtSave() { try { localStorage.setItem(WTKEY, JSON.stringify({ temp: WT.temp, code: WT.code, hum: WT.hum, wind: WT.wind, tmax: WT.tmax, tmin: WT.tmin, updated: WT.updated })); } catch (e) {} }
+const WMO = {
+  0: ['آسمان صاف', '☀️'], 1: ['کمی ابری', '🌤'], 2: ['نیمه ابری', '⛅'], 3: ['ابری', '☁️'],
+  45: ['مه', '🌫'], 48: ['مه یخی', '🌫'],
+  51: ['نم‌نم باران', '🌦'], 53: ['باران ملایم', '🌦'], 55: ['باران', '🌧'],
+  56: ['باران یخی سبک', '🌧'], 57: ['باران یخی', '🌧'],
+  61: ['باران سبک', '🌧'], 63: ['باران', '🌧'], 65: ['باران شدید', '🌧'],
+  66: ['باران یخ‌زده سبک', '🌧'], 67: ['باران یخ‌زده شدید', '🌧'],
+  71: ['برف سبک', '🌨'], 73: ['برف', '❄️'], 75: ['برف شدید', '❄️'], 77: ['دانه‌برف', '❄️'],
+  80: ['رگبار سبک', '🌦'], 81: ['رگبار', '🌧'], 82: ['رگبار شدید', '⛈'],
+  85: ['رگبار برف سبک', '🌨'], 86: ['رگبار برف شدید', '❄️'],
+  95: ['رعدوبرق', '⛈'], 96: ['رعدوبرق با تگرگ', '⛈'], 99: ['رعدوبرق شدید با تگرگ', '⛈']
+};
+function wmoInfo(c) { return WMO[c] || ['—', '🌡']; }
+async function refreshWeather(manual) {
+  if (WT.status === 'loading') return;
+  WT.status = 'loading'; wtPaint();
+  const c = D.settings.city || DEF.city;
+  try {
+    const j = await fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto`);
+    const cur = j.current || {}, d = j.daily || {};
+    const nt = pnum(cur.temperature_2m);
+    if (isFinite(nt)) M.prev['wt_temp'] = isFinite(WT.temp) ? WT.temp : undefined;
+    WT.temp = nt; WT.code = pnum(cur.weather_code); WT.hum = pnum(cur.relative_humidity_2m); WT.wind = pnum(cur.wind_speed_10m);
+    WT.tmax = Array.isArray(d.temperature_2m_max) ? pnum(d.temperature_2m_max[0]) : null;
+    WT.tmin = Array.isArray(d.temperature_2m_min) ? pnum(d.temperature_2m_min[0]) : null;
+    WT.status = 'ok'; WT.err = ''; WT.updated = Date.now(); wtSave();
+  } catch (e) { WT.status = 'err'; WT.err = String(e && e.message || e); if (manual) toast('هواشناسی دریافت نشد؛ اینترنت رو چک کن'); }
+  wtPaint(true);
+}
+function wtPaint(done) { if (done && ['dash', 'set'].includes(UI.tab) && $('#sheet').hidden) { render(); countUps(); } }
+function widgetWeather() {
+  const c = D.settings.city || DEF.city;
+  if (!WT.updated) return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">هوا · ${esc(c.name)}</h2><button class="lnk" data-a="wtrefresh" style="background:none;border:0;color:var(--gold)">دریافت</button></div><div class="empty">${WT.status === 'loading' ? 'در حال دریافت…' : 'هنوز آب‌وهوایی گرفته نشده'}</div></div>`;
+  const [txt, emo] = wmoInfo(WT.code);
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">هوا · ${esc(c.name)}</h2><button class="ib" style="width:34px;height:34px" data-a="wtrefresh" aria-label="بروزرسانی">⟳</button></div>
+  <div class="line" style="align-items:center;gap:14px"><span style="font-size:40px">${emo}</span><div><b class="num" data-cu="wt_temp" data-v="${WT.temp}" style="font-size:30px">${faDig(String(Math.round(WT.temp)))}°</b><div class="lbl">${esc(txt)}</div></div></div>
+  <div class="stats"><div class="stat"><span class="lbl">بیشینه/کمینه</span><b class="num">${faDig(String(Math.round(WT.tmax)))}°/${faDig(String(Math.round(WT.tmin)))}°</b></div><div class="stat"><span class="lbl">رطوبت</span><b class="num">${faDig(String(Math.round(WT.hum)))}٪</b></div><div class="stat"><span class="lbl">باد</span><b class="num">${faDig(String(Math.round(WT.wind)))} کیلومتر/ساعت</b></div></div></div>`;
+}
+let wtTimer = null;
+function wtAuto() { clearInterval(wtTimer); wtTimer = setInterval(() => { if (!document.hidden) refreshWeather(); }, 20 * 60000); }
+
+/* ---------- news (اخبار) ---------- */
+const NW = { items: [], updated: 0, status: 'idle' };
+const NWKEY = 'm4l7ki.nw';
+try { const r = JSON.parse(localStorage.getItem(NWKEY) || 'null'); if (r && Array.isArray(r.items)) { NW.items = r.items.filter(x => typeof x === 'string').slice(0, 8); NW.updated = Number(r.updated) || 0; } } catch (e) {}
+function nwSave() { try { localStorage.setItem(NWKEY, JSON.stringify({ items: NW.items, updated: NW.updated })); } catch (e) {} }
+async function refreshNews(manual) {
+  if (NW.status === 'loading') return;
+  NW.status = 'loading'; nwPaint();
+  const paths = ['https://akharinkhabar.ir/feed', 'https://akharinkhabar.ir/rss', 'https://www.akharinkhabar.ir/feed'];
+  let items = [];
+  for (const u of paths) {
+    try {
+      const xml = await fetchText(u);
+      const doc = new DOMParser().parseFromString(xml, 'text/xml');
+      if (doc.querySelector('parsererror')) continue;
+      items = Array.from(doc.querySelectorAll('item > title')).slice(0, 6).map(n => (n.textContent || '').trim()).filter(Boolean);
+      if (items.length) break;
+    } catch (e) {}
+  }
+  if (items.length) { NW.items = items; NW.updated = Date.now(); NW.status = 'ok'; nwSave(); }
+  else { NW.status = 'err'; if (manual) toast('اخبار دریافت نشد؛ اینترنت رو چک کن'); }
+  nwPaint(true);
+}
+function nwPaint(done) { if (done && UI.tab === 'dash' && $('#sheet').hidden) { render(); } }
+function widgetNews() {
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اخبار</h2><button class="ib" style="width:34px;height:34px" data-a="nwrefresh" aria-label="بروزرسانی">⟳</button></div>${NW.items.length ? `<ul class="newslist">${NW.items.map((t, i) => `<li class="item" style="--i:${i}">${esc(t)}</li>`).join('')}</ul>` : `<div class="empty">${NW.status === 'loading' ? 'در حال دریافت…' : 'خبری نیست. بروزرسانی رو بزن.'}</div>`}</div>`;
+}
+let nwTimer = null;
+function nwAuto() { clearInterval(nwTimer); nwTimer = setInterval(() => { if (!document.hidden) refreshNews(); }, 30 * 60000); }
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a;
+  if (a === 'wtrefresh') refreshWeather(true);
+  else if (a === 'nwrefresh') refreshNews(true);
+  else if (a === 'citysearch') {
+    const q = ($('#citysearch') || {}).value; const qq = (q || '').trim();
+    if (!qq) { toast('اسم شهر رو بنویس'); return; }
+    toast('در حال جستجو…');
+    fetchJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(qq)}&count=5&language=fa&format=json`).then(j => {
+      const res = Array.isArray(j.results) ? j.results : [];
+      const el = $('#cityresults'); if (!el) return;
+      el.innerHTML = res.length ? res.map(r => `<button class="fchip" data-a="citypick" data-name="${esc(r.name)}" data-lat="${r.latitude}" data-lon="${r.longitude}">${esc(r.name)}${r.admin1 ? '، ' + esc(r.admin1) : ''}</button>`).join('') : '<p class="hint">چیزی پیدا نشد</p>';
+    }).catch(() => toast('جستجو انجام نشد؛ اینترنت رو چک کن'));
+  }
+  else if (a === 'citypick') {
+    D.settings.city = { name: b.dataset.name, lat: +b.dataset.lat, lon: +b.dataset.lon }; persist(); toast('شهر ذخیره شد'); render(); refreshWeather();
+  }
+});
+
 /* ---------- notifications + daily brief ---------- */
 const canNotify = () => 'Notification' in window && Notification.permission === 'granted' && (D.settings.notif || {}).on;
 async function showNotif(title, body, tag) {
@@ -1264,8 +1380,8 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['market', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
+const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
@@ -1291,7 +1407,7 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), market: widgetMarket, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
@@ -1334,6 +1450,8 @@ if (new URLSearchParams(location.search).get('voice') === '1') setTimeout(() => 
   const q = new URLSearchParams(location.search).get('tab');
   if (q && ['dash', 'plan', 'money', 'market', 'set'].includes(q)) { UI.tab = q; render(); }
   setTimeout(() => refreshMarkets(), 1200); mkAuto(); setTimeout(checkNotifs, 3000);
+  setTimeout(() => refreshWeather(), 1500); wtAuto();
+  setTimeout(() => refreshNews(), 1800); nwAuto();
 })();
 
 /* ---------- live clock (24h) ---------- */
