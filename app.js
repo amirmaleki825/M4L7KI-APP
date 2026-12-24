@@ -1038,19 +1038,22 @@ function localPlanFallback(text, dayKey) {
 
 /* ---------- markets: gold, dollar, crypto ---------- */
 const MK = [
-  { id: 'usd', n: 'دلار آزاد', u: 'تومان', est: 0 },
-  { id: 'eur', n: 'یورو', u: 'تومان', est: 0 },
-  { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0 },
-  { id: 'sekee', n: 'سکه امامی', u: 'تومان', est: 0 },
-  { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0 },
-  { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0 },
-  { id: 'bnb', n: 'بایننس‌کوین', u: 'دلار', est: 0 }
+  { id: 'usd', n: 'دلار آزاد', u: 'تومان', est: 0, grp: 'cur' },
+  { id: 'eur', n: 'یورو', u: 'تومان', est: 0, grp: 'cur' },
+  { id: 'aed', n: 'درهم امارات', u: 'تومان', est: 0, grp: 'cur' },
+  { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
+  { id: 'g24', n: 'طلای ۲۴ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
+  { id: 'sekee', n: 'سکه امامی', u: 'تومان', est: 0, grp: 'gold' },
+  { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0, grp: 'crypto' },
+  { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0, grp: 'crypto' },
+  { id: 'bnb', n: 'بایننس‌کوین', u: 'دلار', est: 0, grp: 'crypto' }
 ];
+const MKGRP = { cur: 'ارزهای جهانی', gold: 'طلا و سکه', crypto: 'ارز دیجیتال' };
 const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
-const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir'];
+const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com'];
 function checkHost(url) {
   const parsed = new URL(url);
   const ok = NET_HOSTS.includes(parsed.hostname) || /^call\d+\.tgju\.org$/.test(parsed.hostname);
@@ -1090,7 +1093,7 @@ async function refreshMarkets(manual) {
   if (M.status === 'loading') return;
   M.status = 'loading'; mkPaint();
   let got = 0, errs = [];
-  const need = ['usd', 'eur', 'g18', 'sekee'];
+  const need = ['usd', 'eur', 'aed', 'g18', 'g24', 'sekee'];
   const haveAll = () => need.every(id => M.vals[id]);
   const MIRRORS = ['call5', 'call4', 'call3', 'call6', 'call1'];
   async function tgjuOnce(host) {
@@ -1105,7 +1108,9 @@ async function refreshMarkets(manual) {
     };
     if (!M.vals.usd) tg('price_dollar_rl', 'usd', 10);
     if (!M.vals.eur) tg('price_eur', 'eur', 10);
+    if (!M.vals.aed) tg('price_aed', 'aed', 10);
     if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
+    if (!M.vals.g24) tg('geram24', 'g24', 10) || tg('tgju_gold_irg24', 'g24', 10);
     if (!M.vals.sekee) tg('sekee', 'sekee', 10);
   }
   // منبع اصلی: tgju (بازار آزاد ایران، به تومان). چون بعضی وقتا یه آدرس
@@ -1137,11 +1142,15 @@ async function refreshMarkets(manual) {
       if (!M.vals.usd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
     } catch (e2) { errs.push('wallex'); }
   }
-  if (!M.vals.g18 && M.vals.usd) {
-    // آخرین راه برای طلای ۱۸: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
+  if ((!M.vals.g18 || !M.vals.g24) && M.vals.usd) {
+    // آخرین راه برای طلا: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
     try {
       const j = await fetchJSON('https://api.gold-api.com/price/XAU');
-      if (j && j.price) { mkSet('g18', pnum(j.price) / 31.1035 * 0.75 * M.vals.usd.p, null); M.vals.g18.est = 1; got++; }
+      const perGram = j && j.price ? pnum(j.price) / 31.1035 * M.vals.usd.p : null;
+      if (perGram) {
+        if (!M.vals.g18) { mkSet('g18', perGram * 0.75, null); M.vals.g18.est = 1; got++; }
+        if (!M.vals.g24) { mkSet('g24', perGram, null); M.vals.g24.est = 1; got++; }
+      }
     } catch (e) { errs.push('gold'); }
   }
   M.status = got ? 'ok' : 'err'; M.err = errs.join(', ');
@@ -1176,24 +1185,34 @@ function mkStatus() {
   if (M.status === 'err' || (M.updated && Date.now() - M.updated > 5 * 60 * 1000)) return `اتصال به منبع قیمت برقرار نشد یا داده تازه نیست. ${M.updated ? 'مقادیر زیر قدیمی‌اند و قیمت لحظه‌ای نیستند. ' : ''}${t}`;
   return t;
 }
+function mkGroup(it, g) { return it.filter(x => x.grp === g); }
 function viewMarket(m) {
   const it = mkItems();
+  const manual = it.filter(x => x.manual);
   let h = head(m) + tickerHtml();
   h += `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">قیمت لحظه‌ای</h2><button class="btn sm" data-a="mkrefresh">بروزرسانی</button></div><div class="meta"><span id="mk-st">${mkStatus()}</span></div>`;
-  h += it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار، یورو، طلای ۱۸ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلای ۱۸ از روی انس جهانی تخمین زده می‌شه (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
+  let any = false;
+  ['cur', 'gold', 'crypto'].forEach((g, gi) => {
+    const items = mkGroup(it, g); if (!items.length) return; any = true;
+    h += `<h3 class="sub-h" style="--i:${gi}">${MKGRP[g]}</h3><div class="tiles">${items.map(tileHtml).join('')}</div>`;
+  });
+  if (manual.length) { any = true; h += `<h3 class="sub-h">دستی</h3><div class="tiles">${manual.map(tileHtml).join('')}</div>`; }
+  if (!any) h += '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
+  h += `<p class="hint">دلار، یورو، درهم، طلای ۱۸، طلای ۲۴ و سکه از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/بایننس‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلا از روی انس جهانی تخمین زده می‌شه (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
 function widgetMarket() {
-  const it = mkItems().filter(x => ['usd', 'eur', 'g18', 'sekee'].includes(x.id)).slice(0, 4);
-  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">بازار</h2><button class="lnk" data-a="tab" data-id="market" style="background:none;border:0;color:var(--gold)">همه</button></div>${it.length ? `<div class="tiles">${it.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. توی تب بازار بروزرسانی کن.</div>'}</div>`;
+  const it = mkItems(), pick = id => it.find(x => x.id === id);
+  const show = ['usd', 'eur', 'g18', 'sekee', 'btc', 'eth'].map(pick).filter(Boolean);
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">بازار</h2><button class="lnk" data-a="tab" data-id="market" style="background:none;border:0;color:var(--gold)">همه</button></div>${show.length ? `<div class="tiles">${show.map(tileHtml).join('')}</div>` : '<div class="empty">قیمتی نیست. توی تب بازار بروزرسانی کن.</div>'}</div>`;
 }
 const cuTimers = new Map();
 function countUps() {
   document.querySelectorAll('[data-cu]').forEach(el => {
     const id = el.dataset.cu, to = +el.dataset.v, from = M.prev[id];
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !isFinite(from) || from === to || from === undefined) return;
+    const tile = el.closest('.tile'); if (tile) { tile.classList.remove('bump'); void tile.offsetWidth; tile.classList.add('bump'); }
     const t0 = performance.now(); cancelAnimationFrame(cuTimers.get(el));
     const step = now => { const k = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - k, 3); el.textContent = fmtP(from + (to - from) * e, id); if (k < 1) cuTimers.set(el, requestAnimationFrame(step)); };
     requestAnimationFrame(step);
@@ -1258,7 +1277,7 @@ function widgetWeather() {
   if (!WT.updated) return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">هوا · ${esc(c.name)}</h2><button class="lnk" data-a="wtrefresh" style="background:none;border:0;color:var(--gold)">دریافت</button></div><div class="empty">${WT.status === 'loading' ? 'در حال دریافت…' : 'هنوز آب‌وهوایی گرفته نشده'}</div></div>`;
   const [txt, emo] = wmoInfo(WT.code);
   return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">هوا · ${esc(c.name)}</h2><button class="ib" style="width:34px;height:34px" data-a="wtrefresh" aria-label="بروزرسانی">⟳</button></div>
-  <div class="line" style="align-items:center;gap:14px"><span style="font-size:40px">${emo}</span><div><b class="num" data-cu="wt_temp" data-v="${WT.temp}" style="font-size:30px">${faDig(String(Math.round(WT.temp)))}°</b><div class="lbl">${esc(txt)}</div></div></div>
+  <div class="line" style="align-items:center;gap:14px"><span class="wt-ico" style="font-size:40px">${emo}</span><div><b class="num" data-cu="wt_temp" data-v="${WT.temp}" style="font-size:30px">${faDig(String(Math.round(WT.temp)))}°</b><div class="lbl">${esc(txt)}</div></div></div>
   <div class="stats"><div class="stat"><span class="lbl">بیشینه/کمینه</span><b class="num">${faDig(String(Math.round(WT.tmax)))}°/${faDig(String(Math.round(WT.tmin)))}°</b></div><div class="stat"><span class="lbl">رطوبت</span><b class="num">${faDig(String(Math.round(WT.hum)))}٪</b></div><div class="stat"><span class="lbl">باد</span><b class="num">${faDig(String(Math.round(WT.wind)))} کیلومتر/ساعت</b></div></div></div>`;
 }
 let wtTimer = null;
@@ -1272,14 +1291,19 @@ function nwSave() { try { localStorage.setItem(NWKEY, JSON.stringify({ items: NW
 async function refreshNews(manual) {
   if (NW.status === 'loading') return;
   NW.status = 'loading'; nwPaint();
-  const paths = ['https://akharinkhabar.ir/feed', 'https://akharinkhabar.ir/rss', 'https://www.akharinkhabar.ir/feed'];
+  const paths = [
+    'https://akharinkhabar.ir/feed/', 'https://akharinkhabar.ir/feed', 'https://akharinkhabar.ir/rss',
+    'https://akharinkhabar.ir/?feed=rss2', 'https://www.akharinkhabar.ir/feed/', 'https://www.akharinkhabar.ir/feed',
+    'https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa'
+  ];
   let items = [];
   for (const u of paths) {
     try {
       const xml = await fetchText(u);
       const doc = new DOMParser().parseFromString(xml, 'text/xml');
       if (doc.querySelector('parsererror')) continue;
-      items = Array.from(doc.querySelectorAll('item > title')).slice(0, 6).map(n => (n.textContent || '').trim()).filter(Boolean);
+      items = Array.from(doc.querySelectorAll('item > title, entry > title')).slice(0, 6).map(n => (n.textContent || '').trim()).filter(Boolean);
+      if (u.includes('news.google.com')) items = items.map(t => t.replace(/\s-\s[^-]+$/, ''));
       if (items.length) break;
     } catch (e) {}
   }
