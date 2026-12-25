@@ -8,7 +8,7 @@ const DEF = {
   tg: { token: '', chat: '', on: false },
   city: { name: 'شیراز', lat: 29.5918, lon: 52.5837 }
 };
-const PLAN_DEF = { tasks: [], habits: [], mood: {}, debts: [], routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
+const PLAN_DEF = { tasks: [], habits: [], mood: {}, routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
 const clonePlan = () => JSON.parse(JSON.stringify(PLAN_DEF));
 function cleanPlan(r) {
   const src = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
@@ -24,21 +24,13 @@ function cleanPlan(r) {
   }) : [];
   const mood = {}; if (src.mood && typeof src.mood === 'object' && !Array.isArray(src.mood)) Object.entries(src.mood).slice(-400).forEach(([k,v]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isInteger(+v) && +v >= 0 && +v <= 5) mood[k] = +v; });
   const routine = Array.isArray(src.routine) ? src.routine.slice(0,100).filter(x => Array.isArray(x) && /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(x[0]))).map(x => [String(x[0]), String(x[1] || '').slice(0,160)]) : clonePlan().routine;
-  const debts = Array.isArray(src.debts) ? src.debts.slice(-500).filter(x => x && typeof x === 'object').map(x => ({
+  return { ...clonePlan(), tasks, habits, mood, routine, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
     id: String(x.id || uid()).slice(0,80),
     ts: Number(x.ts) || 0,
-    person: String(x.person || '').slice(0,60),
-    amt: Math.max(0, Math.min(1e15, Number(x.amt) || 0)),
-    dir: x.dir === 'owed' ? 'owed' : 'owe',
-    note: String(x.note || '').slice(0,300),
-    settled: !!x.settled
-  })).filter(x => x.ts > 0 && x.amt > 0) : [];
-  return { ...clonePlan(), tasks, habits, mood, routine, debts, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
-    id: String(x.id || uid()).slice(0,80),
-    ts: Number(x.ts) || 0,
-    kind: ['wake','sleep','buy','log'].includes(x.kind) ? x.kind : 'log',
+    kind: ['wake','sleep','buy','log','debt'].includes(x.kind) ? x.kind : 'log',
     text: String(x.text || x.title || '').slice(0,200),
-    amt: Math.max(0, Number(x.amt) || 0)
+    amt: Math.max(0, Number(x.amt) || 0),
+    ...(x.kind === 'debt' && (x.dir === 'owed' || x.dir === 'owe') ? { dir: x.dir } : {})
   })).filter(x => x.ts > 0 && x.text) : [], review: src.review && typeof src.review === 'object' ? { ts:Number(src.review.ts)||0, text:String(src.review.text||'').slice(0,3000) } : null };
 }
 function todayKeySafe() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
@@ -1066,13 +1058,13 @@ const MK = [
   { id: 'eur', n: 'یورو', u: 'تومان', est: 0, grp: 'cur' },
   { id: 'aed', n: 'درهم امارات', u: 'تومان', est: 0, grp: 'cur' },
   { id: 'g18', n: 'طلای ۱۸ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
-  { id: 'g24', n: 'طلای ۲۴ عیار', u: 'تومان / گرم', est: 0, grp: 'gold' },
   { id: 'silver', n: 'نقره', u: 'تومان / گرم', est: 0, grp: 'gold' },
+  { id: 'sekee', n: 'سکه بهار آزادی', u: 'تومان', est: 0, grp: 'gold' },
   { id: 'btc', n: 'بیت‌کوین', u: 'دلار', est: 0, grp: 'crypto' },
   { id: 'eth', n: 'اتریوم', u: 'دلار', est: 0, grp: 'crypto' },
-  { id: 'not', n: 'نات‌کوین (تلگرام)', u: 'دلار', est: 0, grp: 'crypto' }
+  { id: 'ton', n: 'تون‌کوین (تلگرام)', u: 'دلار', est: 0, grp: 'crypto' }
 ];
-const MKGRP = { cur: 'ارزهای جهانی', gold: 'طلا و نقره', crypto: 'ارز دیجیتال' };
+const MKGRP = { cur: 'ارزهای جهانی', gold: 'طلا و سکه', crypto: 'ارز دیجیتال' };
 const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
@@ -1117,7 +1109,7 @@ async function refreshMarkets(manual) {
   if (M.status === 'loading') return;
   M.status = 'loading'; mkPaint();
   let got = 0, errs = [];
-  const need = ['usd', 'eur', 'aed', 'g18', 'g24', 'silver'];
+  const need = ['usd', 'eur', 'aed', 'g18', 'silver', 'sekee'];
   const haveAll = () => need.every(id => M.vals[id]);
   const MIRRORS = ['call5', 'call4', 'call3', 'call6', 'call1'];
   async function tgjuOnce(host) {
@@ -1134,8 +1126,8 @@ async function refreshMarkets(manual) {
     if (!M.vals.eur) tg('price_eur', 'eur', 10);
     if (!M.vals.aed) tg('price_aed', 'aed', 10);
     if (!M.vals.g18) tg('geram18', 'g18', 10) || tg('tgju_gold_irg18', 'g18', 10);
-    if (!M.vals.g24) tg('geram24', 'g24', 10) || tg('tgju_gold_irg24', 'g24', 10);
     if (!M.vals.silver) tg('silver_999', 'silver', 10);
+    if (!M.vals.sekee) tg('sekee', 'sekee', 10);
   }
   // منبع اصلی: tgju (بازار آزاد ایران، به تومان). چون بعضی وقتا یه آدرس
   // مشخصش جواب نمی‌ده (فیلترینگ/اپراتور)، چندتا آدرس جایگزین رو پشت سر هم
@@ -1153,29 +1145,26 @@ async function refreshMarkets(manual) {
     nobitexStats = j.stats || null;
   } catch (e) { errs.push('nobitex'); }
   if (nobitexStats) {
-    ['btc', 'eth', 'not'].forEach(id => { const s2 = nobitexStats[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
+    ['btc', 'eth', 'ton'].forEach(id => { const s2 = nobitexStats[id + '-usdt']; if (s2) { mkSet(id, pnum(s2.latest), pnum(s2.dayChange)); got++; } });
     if (!M.vals.usd) {
       const s2 = nobitexStats['usdt-rls'] || nobitexStats['usdt-irr'];
       if (s2) { mkSet('usd', pnum(s2.latest) / 10, pnum(s2.dayChange)); got++; }
     }
   }
-  if (!M.vals.btc || !M.vals.eth || !M.vals.not || !M.vals.usd) {
+  if (!M.vals.btc || !M.vals.eth || !M.vals.ton || !M.vals.usd) {
     try {
       const j = await fetchJSON('https://api.wallex.ir/v1/markets'), sy = (j.result || {}).symbols || {};
       const g = k => sy[k] && sy[k].stats;
-      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['not', 'NOTUSDT']].forEach(([id, k]) => { if (!M.vals[id] && g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
+      [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['ton', 'TONUSDT']].forEach(([id, k]) => { if (!M.vals[id] && g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
       if (!M.vals.usd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
     } catch (e2) { errs.push('wallex'); }
   }
-  if ((!M.vals.g18 || !M.vals.g24) && M.vals.usd) {
+  if (!M.vals.g18 && M.vals.usd) {
     // آخرین راه برای طلا: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
     try {
       const j = await fetchJSON('https://api.gold-api.com/price/XAU');
       const perGram = j && j.price ? pnum(j.price) / 31.1035 * M.vals.usd.p : null;
-      if (perGram) {
-        if (!M.vals.g18) { mkSet('g18', perGram * 0.75, null); M.vals.g18.est = 1; got++; }
-        if (!M.vals.g24) { mkSet('g24', perGram, null); M.vals.g24.est = 1; got++; }
-      }
+      if (perGram) { mkSet('g18', perGram * 0.75, null); M.vals.g18.est = 1; got++; }
     } catch (e) { errs.push('gold'); }
   }
   if (!M.vals.silver && M.vals.usd) {
@@ -1230,7 +1219,7 @@ function viewMarket(m) {
   });
   if (manual.length) { any = true; h += `<h3 class="sub-h">دستی</h3><div class="tiles">${manual.map(tileHtml).join('')}</div>`; }
   if (!any) h += '<div class="empty">قیمتی نیست. «بروزرسانی» رو بزن. اگه باز هم نیومد، اینترنت یا فیلتر مانع می‌شه.</div>';
-  h += `<p class="hint">دلار، یورو، درهم، طلای ۱۸، طلای ۲۴ و نقره از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/نات‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلا و نقره از روی قیمت جهانی تخمین زده می‌شن (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
+  h += `<p class="hint">دلار، یورو، درهم، طلای ۱۸، نقره و سکهٔ بهار آزادی از بازار آزاد ایران (tgju) گرفته می‌شن و بیت‌کوین/اتریوم/تون‌کوین از نوبیتکس. اگه هیچ‌کدوم از آدرس‌های tgju جواب ندن، طلا و نقره از روی قیمت جهانی تخمین زده می‌شن (برچسب «تخمینی»). موارد دیگه رو از پایین دستی ثبت کن.</p></div>`;
   h += `<div class="card"><h2>ثبت دستی قیمت</h2><form class="line" id="mform" autocomplete="off"><input id="mn" placeholder="اسم، مثلاً سکه امامی" style="flex:2"><input id="mp" inputmode="numeric" placeholder="قیمت (تومان)" style="flex:1.4"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   return h;
 }
@@ -1361,7 +1350,6 @@ document.addEventListener('click', ev => {
   const a = b.dataset.a;
   if (a === 'wtrefresh') refreshWeather(true);
   else if (a === 'nwrefresh') refreshNews(true);
-  else if (a === 'debtdone') toggleDebtSettled(b.dataset.id);
   else if (a === 'citysearch') {
     const q = ($('#citysearch') || {}).value; const qq = (q || '').trim();
     if (!qq) { toast('اسم شهر رو بنویس'); return; }
@@ -1458,8 +1446,8 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', debts: 'بدهی و طلب', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['debts', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
+const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
@@ -1485,7 +1473,7 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), debts: widgetDebts, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
@@ -1613,26 +1601,15 @@ function debtFromText(text) {
   return { amt, dir, person, note: t };
 }
 function addDebt(d, fromVoice) {
-  D.plan.debts = D.plan.debts || [];
-  const rec = { id: uid(), ts: Date.now(), person: d.person, amt: d.amt, dir: d.dir, note: d.note, settled: false };
-  D.plan.debts.push(rec); persist(); render();
+  // بدون بخش جداگانه: مثل بقیهٔ چیزایی که با صدا می‌گی (بیدار شدم، خریدم و...)
+  // می‌ره تو همون خط زمانی امروز.
   const label = d.dir === 'owed' ? 'طلب از' : 'بدهی به';
-  toast(`ثبت شد: ${label} ${d.person || 'یه نفر'} · ${fmt(d.amt)} تومان`, () => { D.plan.debts = D.plan.debts.filter(x => x.id !== rec.id); persist(); render(); });
+  const title = `${label} ${d.person || 'یه نفر'}: ${fmt(d.amt)} تومان`;
+  D.plan.log = D.plan.log || [];
+  const l = { id: uid(), ts: Date.now(), kind: 'debt', text: title, amt: d.amt, dir: d.dir };
+  D.plan.log.push(l); persist(); render();
+  toast('ثبت شد: ' + title, () => rmLog(l.id));
   if (fromVoice) speak(`${spokenMoney(d.amt)} ${label} ${d.person || ''} ثبت شد`);
-}
-function toggleDebtSettled(id) { const x = (D.plan.debts || []).find(x => x.id === id); if (x) { x.settled = !x.settled; persist(); render(); } }
-function widgetDebts() {
-  const list = (D.plan.debts || []).filter(x => !x.settled);
-  const owedSum = list.filter(x => x.dir === 'owed').reduce((s, x) => s + x.amt, 0);
-  const oweSum = list.filter(x => x.dir === 'owe').reduce((s, x) => s + x.amt, 0);
-  const rows = list.slice(-8).reverse().map((x, i) => `<div class="trow item" style="--i:${i}">
-    <div><b>${esc(x.person || 'نامشخص')}</b><div class="lbl">${x.dir === 'owed' ? 'طلب از او' : 'بدهی به او'}</div></div>
-    <div class="line" style="gap:8px"><b class="num" style="color:${x.dir === 'owed' ? 'var(--good)' : 'var(--bad)'}">${fmt(x.amt)}</b>
-    <button class="ib" style="width:30px;height:30px" data-a="debtdone" data-id="${x.id}" aria-label="تسویه شد">✔</button></div></div>`).join('');
-  return `<div class="card"><h2 style="margin:0 0 12px">بدهی و طلب</h2>
-  <div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat good"><span class="lbl">جمع طلب من</span><b class="num" style="font-size:22px">${fmt(owedSum)}</b></div>
-  <div class="stat bad"><span class="lbl">جمع بدهی من</span><b class="num" style="font-size:22px">${fmt(oweSum)}</b></div></div>
-  ${rows || '<div class="empty">چیزی ثبت نشده. مثلاً بگو «مرداد ۲۰ تومن طلب».</div>'}</div>`;
 }
 const dayKeyOf = ts => dkey(new Date(ts));
 const hhmm = ts => { const d = new Date(ts), p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()); };
@@ -1641,7 +1618,7 @@ function logCard() {
   const k = todayKey(), L = (D.plan.log || []).filter(x => dayKeyOf(x.ts) === k).sort((a, b) => b.ts - a.ts);
   const E = D.entries.filter(e => dayKeyOf(e.ts) === k).map(e => ({ id: e.id, ts: e.ts, kind: e.type === 'in' ? 'in' : 'out', text: (e.type === 'in' ? '+' : '−') + fmt(e.amt) + ' · ' + (e.type === 'in' ? 'واریزی' : catName(e.cat)), money: 1 }));
   const all = [...L, ...E].sort((a, b) => b.ts - a.ts);
-  const ic = { wake: '☀️', sleep: '🌙', buy: '🛍️', log: '•', in: '＋', out: '−' };
+  const ic = { wake: '☀️', sleep: '🌙', buy: '🛍️', log: '•', debt: '🤝', in: '＋', out: '−' };
   return `<div class="card"><h2>خط زمانی امروز</h2>${all.length ? `<div class="tlist">${all.map(x => `<div class="trow ${x.kind}"><span class="tm num">${faDig(hhmm(x.ts))}</span><span class="td">${ic[x.kind] || '•'}</span><span class="tx">${esc(x.text)}</span>${x.money ? '' : `<button class="del" data-a="rmlog" data-id="${x.id}" aria-label="حذف">×</button>`}</div>`).join('')}</div>` : '<div class="empty">هنوز چیزی ثبت نشده. بگو «بلند شدم» یا «ناهار خوردم».</div>'}</div>`;
 }
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-a=rmlog]'); if (b) rmLog(b.dataset.id); });
