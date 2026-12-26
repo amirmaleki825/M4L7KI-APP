@@ -8,7 +8,7 @@ const DEF = {
   tg: { token: '', chat: '', on: false },
   city: { name: 'شیراز', lat: 29.5918, lon: 52.5837 }
 };
-const PLAN_DEF = { tasks: [], habits: [], mood: {}, routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
+const PLAN_DEF = { tasks: [], habits: [], mood: {}, shop: [], routine: [['06:30', 'بیدار شدن و آب'], ['07:00', 'ورزش'], ['08:00', 'صبحانه'], ['09:00', 'کار عمیق بدون گوشی'], ['12:30', 'ناهار'], ['14:00', 'کار دوم یا یادگیری'], ['17:00', 'پیاده‌روی'], ['20:00', 'شام'], ['22:30', 'مرور روز و خواب']] };
 const clonePlan = () => JSON.parse(JSON.stringify(PLAN_DEF));
 function cleanPlan(r) {
   const src = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
@@ -24,7 +24,10 @@ function cleanPlan(r) {
   }) : [];
   const mood = {}; if (src.mood && typeof src.mood === 'object' && !Array.isArray(src.mood)) Object.entries(src.mood).slice(-400).forEach(([k,v]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isInteger(+v) && +v >= 0 && +v <= 5) mood[k] = +v; });
   const routine = Array.isArray(src.routine) ? src.routine.slice(0,100).filter(x => Array.isArray(x) && /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(x[0]))).map(x => [String(x[0]), String(x[1] || '').slice(0,160)]) : clonePlan().routine;
-  return { ...clonePlan(), tasks, habits, mood, routine, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
+  const shop = Array.isArray(src.shop) ? src.shop.slice(-300).filter(x => x && typeof x === 'object' && String(x.text || '').trim()).map(x => ({
+    id: String(x.id || uid()).slice(0,80), text: String(x.text).slice(0,160), done: !!x.done, ts: Number(x.ts) || Date.now()
+  })) : [];
+  return { ...clonePlan(), tasks, habits, mood, routine, shop, log: Array.isArray(src.log) ? src.log.slice(-1000).filter(x => x && typeof x === 'object').map(x => ({
     id: String(x.id || uid()).slice(0,80),
     ts: Number(x.ts) || 0,
     kind: ['wake','sleep','buy','log','debt'].includes(x.kind) ? x.kind : 'log',
@@ -415,6 +418,8 @@ function submit(text, fromVoice) {
   text = (text || '').trim(); if (!text) return;
   const dbt = debtFromText(text);
   if (dbt) { addDebt(dbt, fromVoice); return; }
+  const shp = shopFromText(text);
+  if (shp) { addShop(shp, fromVoice); return; }
   let p = parseEntry(text);
   if (UI.needAmt && p.amt && !p.cat && p.type === 'out') {
     const na = UI.needAmt; UI.needAmt = null;
@@ -930,6 +935,9 @@ document.addEventListener('click', ev => {
   else if (a === 'hdot') { const hb = pl.habits.find(x => x.id === id), k = b.dataset.d; if (hb) { if (hb.days[k]) delete hb.days[k]; else hb.days[k] = true; savePlan(); } }
   else if (a === 'hdel') twoStep('hdel' + id, b, '؟', () => { pl.habits = pl.habits.filter(x => x.id !== id); savePlan(); });
   else if (a === 'mood') { const k = UI.pday || todayKey(); pl.mood[k] = pl.mood[k] === +id ? 0 : +id; savePlan(); }
+  else if (a === 'stoggle') { const s = (pl.shop || []).find(x => x.id === id); if (s) { s.done = !s.done; savePlan(); } }
+  else if (a === 'sdel') { pl.shop = (pl.shop || []).filter(x => x.id !== id); savePlan(); }
+  else if (a === 'sclear') { pl.shop = (pl.shop || []).filter(x => !x.done); savePlan(); }
   else if (a === 'saveroutine') {
     const rows = []; ($('#routine-text').value || '').split('\n').forEach(l => { const m = norm(l).match(/^(\d{1,2}):(\d{2})\s+(.+)$/); if (m && +m[1] < 24 && +m[2] < 60) rows.push([m[1].padStart(2, '0') + ':' + m[2], m[3].trim()]); });
     if (!rows.length) { toast('هر خط رو این‌جوری بنویس: ۰۷:۰۰ ورزش'); return; }
@@ -939,7 +947,24 @@ document.addEventListener('click', ev => {
 document.addEventListener('submit', ev => {
   if (ev.target.id === 'taskform') { ev.preventDefault(); const i = $('#tin'), v = i.value.trim(); if (!v) return; const p = parseTime(v); addTask({ title: p.title, time: p.time }); savePlan(); }
   if (ev.target.id === 'habitform') { ev.preventDefault(); const i = $('#hin'), v = i.value.trim(); if (!v) return; D.plan.habits.push({ id: uid(), title: v, days: {} }); savePlan(); }
+  if (ev.target.id === 'shopform') { ev.preventDefault(); const i = $('#shin'), v = i.value.trim(); if (!v) return; addShop(v); i.value = ''; }
 });
+function addShop(text, fromVoice) {
+  text = String(text || '').trim(); if (!text) return;
+  D.plan.shop = D.plan.shop || [];
+  const it = { id: uid(), text: text.slice(0,160), done: false, ts: Date.now() };
+  D.plan.shop.push(it); persist(); render();
+  toast('به لیست خرید اضافه شد: ' + text, () => { D.plan.shop = (D.plan.shop||[]).filter(x => x.id !== it.id); persist(); render(); });
+  if (fromVoice) speak(`${text} به لیست خرید اضافه شد`);
+}
+function shopFromText(text) {
+  const t = norm(text).trim();
+  let m = t.match(/^(?:به\s*)?(?:لیست\s*)?خرید(?:م)?\s*(?:اضافه\s*کن|بذار|ثبت\s*کن)\s*(.+)$/);
+  if (m && m[1] && m[1].trim()) return m[1].trim();
+  m = t.match(/^(.+?)\s*(?:رو|را)\s*(?:به\s*)?(?:لیست\s*)?خرید(?:م)?\s*(?:اضافه\s*کن|بذار)\s*$/);
+  if (m && m[1] && m[1].trim()) return m[1].trim();
+  return null;
+}
 
 
 function parseWhen(text) {
@@ -1069,7 +1094,7 @@ const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
-const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com', 'www.isna.ir', 'www.mehrnews.com', 'www.irna.ir', 'www.khabaronline.ir', 'www.tabnak.ir', 'www.yjc.ir', 'open.er-api.com', 'api.aladhan.com'];
+const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com', 'www.isna.ir', 'www.mehrnews.com', 'www.irna.ir', 'www.khabaronline.ir', 'www.tabnak.ir', 'www.yjc.ir', 'open.er-api.com'];
 function checkHost(url) {
   const parsed = new URL(url);
   const ok = NET_HOSTS.includes(parsed.hostname) || /^call\d+\.tgju\.org$/.test(parsed.hostname);
@@ -1356,46 +1381,10 @@ function widgetNews() {
 let nwTimer = null;
 function nwAuto() { clearInterval(nwTimer); nwTimer = setInterval(() => { if (!document.hidden) refreshNews(); }, 30 * 60000); }
 
-/* ---------- اوقات شرعی ---------- */
-const PRKEY = 'm4l7ki.pr';
-const PR = { t: null, updated: 0, status: 'idle' };
-try { const r = JSON.parse(localStorage.getItem(PRKEY) || 'null'); if (r && r.t) { PR.t = r.t; PR.updated = Number(r.updated) || 0; } } catch (e) {}
-function prSave() { try { localStorage.setItem(PRKEY, JSON.stringify({ t: PR.t, updated: PR.updated })); } catch (e) {} }
-const PR_LBL = { Fajr: 'اذان صبح', Sunrise: 'طلوع آفتاب', Dhuhr: 'اذان ظهر', Asr: 'عصر', Maghrib: 'اذان مغرب', Isha: 'عشا' };
-const PR_ORDER = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-function prIsToday() { return PR.updated && dayKeyOf(PR.updated) === todayKey(); }
-async function refreshPrayer(manual) {
-  if (PR.status === 'loading') return;
-  PR.status = 'loading'; prPaint();
-  const c = D.settings.city || DEF.city;
-  try {
-    const d = new Date();
-    const j = await fetchJSON(`https://api.aladhan.com/v1/timings/${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}?latitude=${c.lat}&longitude=${c.lon}&method=7`);
-    const t = j && j.data && j.data.timings;
-    if (t) {
-      PR.t = {}; PR_ORDER.forEach(k => { PR.t[k] = String(t[k] || '').slice(0, 5); });
-      PR.updated = Date.now(); PR.status = 'ok'; prSave();
-    } else PR.status = 'err';
-  } catch (e) { PR.status = 'err'; if (manual) toast('اوقات شرعی دریافت نشد؛ اینترنت رو چک کن'); }
-  prPaint(true);
-}
-function prPaint(done) { if (done && UI.tab === 'dash' && $('#sheet').hidden) render(); }
-function widgetPrayer() {
-  if (!PR.t || !prIsToday()) return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اوقات شرعی</h2><button class="lnk" data-a="prrefresh" style="background:none;border:0;color:var(--gold)">دریافت</button></div><div class="empty">${PR.status === 'loading' ? 'در حال دریافت…' : 'هنوز گرفته نشده'}</div></div>`;
-  const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-  const toM = s => { const [h, mm] = s.split(':').map(Number); return h * 60 + mm; };
-  const next = PR_ORDER.find(k => toM(PR.t[k]) > nowM) || PR_ORDER[0];
-  const rows = PR_ORDER.map((k, i) => `<div class="trow item" style="--i:${i};${k === next ? 'color:var(--gold);font-weight:700' : ''}"><span>${PR_LBL[k]}${k === next ? ' ◂ بعدی' : ''}</span><b class="num">${faDig(PR.t[k])}</b></div>`).join('');
-  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اوقات شرعی · ${esc((D.settings.city || DEF.city).name)}</h2><button class="ib" style="width:34px;height:34px" data-a="prrefresh" aria-label="بروزرسانی">⟳</button></div>${rows}</div>`;
-}
-let prTimer = null;
-function prAuto() { clearInterval(prTimer); prTimer = setInterval(() => { if (!document.hidden && !prIsToday()) refreshPrayer(); }, 3 * 3600000); }
-
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a;
   if (a === 'wtrefresh') refreshWeather(true);
-  else if (a === 'prrefresh') refreshPrayer(true);
   else if (a === 'nwrefresh') refreshNews(true);
   else if (a === 'citysearch') {
     const q = ($('#citysearch') || {}).value; const qq = (q || '').trim();
@@ -1408,7 +1397,7 @@ document.addEventListener('click', ev => {
     }).catch(() => toast('جستجو انجام نشد؛ اینترنت رو چک کن'));
   }
   else if (a === 'citypick') {
-    D.settings.city = { name: b.dataset.name, lat: +b.dataset.lat, lon: +b.dataset.lon }; persist(); toast('شهر ذخیره شد'); render(); refreshWeather(); refreshPrayer();
+    D.settings.city = { name: b.dataset.name, lat: +b.dataset.lat, lon: +b.dataset.lon }; persist(); toast('شهر ذخیره شد'); render(); refreshWeather();
   }
 });
 
@@ -1493,8 +1482,8 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', prayer: 'اوقات شرعی', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['prayer', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', shop: 'لیست خرید', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
+const WDEF = [['today', 1], ['shop', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
@@ -1506,6 +1495,16 @@ function widgetMoney(m) {
   return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">پول</h2><button class="lnk" data-a="tab" data-id="home" style="background:none;border:0;color:var(--gold)">جزئیات</button></div>
     <div class="stats"><div class="stat"><span class="lbl">باقی‌مانده</span><b class="num">${fmt(m.balance)}</b></div><div class="stat ${left < 0 ? 'bad' : 'good'}"><span class="lbl">سقف امروز</span><b class="num">${fmt(Math.max(0, left))}</b></div><div class="stat"><span class="lbl">تا واریز</span><b class="num">${fmt(m.c.left)} روز</b></div></div>
     <div class="meter ${meterCls(r)}"><i style="width:${Math.min(100, r * 100)}%"></i></div></div>`;
+}
+function widgetShop() {
+  const items = (D.plan.shop || []).slice().sort((a,b) => (a.done - b.done) || (a.ts - b.ts));
+  const open = items.filter(x => !x.done).length;
+  const body = items.length
+    ? '<ul class="tlist">' + items.map(s => `<li class="task ${s.done ? 'done' : ''}"><button class="chk ${s.done ? 'on' : ''}" data-a="stoggle" data-id="${s.id}" aria-label="خریده شد"></button><span class="item" style="flex:1;display:flex;align-items:center"><span class="note">${esc(s.text)}</span></span><button class="lnk" data-a="sdel" data-id="${s.id}" style="background:none;border:0;color:var(--bad,#c33)" aria-label="حذف">✕</button></li>`).join('') + '</ul>'
+    : '<div class="empty">چیزی توی لیست خرید نیست. پایین اضافه کن یا با میکروفون بگو «نون رو به لیست خرید اضافه کن».</div>';
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">لیست خرید${open ? ` <span class="num" style="color:var(--gold);font-size:14px">(${fmt(open)})</span>` : ''}</h2>${items.some(x => x.done) ? '<button class="lnk" data-a="sclear" style="background:none;border:0;color:var(--gold)">پاک‌کردن خریده‌شده‌ها</button>' : ''}</div>
+    ${body}
+    <form class="line" id="shopform" autocomplete="off" style="margin-top:8px"><input id="shin" placeholder="مثلاً نون، شیر، تخم‌مرغ" style="flex:1"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
 }
 function widgetHabits() {
   const k = todayKey();
@@ -1520,7 +1519,7 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, prayer: widgetPrayer, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
@@ -1565,7 +1564,6 @@ if (new URLSearchParams(location.search).get('voice') === '1') setTimeout(() => 
   setTimeout(() => refreshMarkets(), 1200); mkAuto(); setTimeout(checkNotifs, 3000);
   setTimeout(() => refreshWeather(), 1500); wtAuto();
   setTimeout(() => refreshNews(), 1800); nwAuto();
-  setTimeout(() => refreshPrayer(), 2100); prAuto();
 })();
 
 /* ---------- live clock (24h) ---------- */
