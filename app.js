@@ -43,7 +43,7 @@ function cleanSettings(raw) {
   const pcts = {}; for (const c of CATS) pcts[c.id] = Math.max(0, Math.min(100, Number(x.pcts && x.pcts[c.id]) || 0));
   const manual = Array.isArray(x.manual) ? x.manual.slice(0,100).filter(v => v && typeof v === 'object' && String(v.n || '').trim() && Number.isFinite(+v.p) && +v.p > 0 && +v.p <= 1e15).map(v => ({ id:String(v.id||uid()).slice(0,80), n:String(v.n).slice(0,80), p:+v.p })) : [];
   const notif = x.notif && typeof x.notif === 'object' ? x.notif : {};
-  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:'', fired:{} }, pin:null, salt:'', tg: (x.tg && typeof x.tg === 'object') ? { token:String(x.tg.token||'').slice(0,120), chat:String(x.tg.chat||'').slice(0,40), on:!!x.tg.on } : { token:'', chat:'', on:false },
+  return { ...DEF, name:String(x.name || DEF.name).slice(0,60), income:Math.max(0,Math.min(1e15,Number(x.income)||DEF.income)), payday:Math.max(1,Math.min(31,Math.floor(Number(x.payday)||DEF.payday))), pcts, manual, voiceReply:x.voiceReply !== false, widgets:Array.isArray(x.widgets)?x.widgets.slice(0,30).filter(Array.isArray).map(w=>[String(w[0]).slice(0,20),w[1]?1:0]):null, avatar:typeof x.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(x.avatar) && x.avatar.length < 1500000 ? x.avatar : '', notif:{ on:!!notif.on, brief:/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(notif.brief||'')) ? String(notif.brief) : '08:00', taskMin:Math.max(1,Math.min(180,Number(notif.taskMin)||10)), lastBrief:/^\d{4}-\d{2}-\d{2}$/.test(String(notif.lastBrief||'')) ? String(notif.lastBrief) : '', fired:(notif.fired && typeof notif.fired === 'object') ? Object.fromEntries(Object.entries(notif.fired).slice(-200)) : {} }, pin:null, salt:'', tg: (x.tg && typeof x.tg === 'object') ? { token:String(x.tg.token||'').slice(0,120), chat:String(x.tg.chat||'').slice(0,40), on:!!x.tg.on } : { token:'', chat:'', on:false },
     city: (x.city && typeof x.city === 'object' && Number.isFinite(+x.city.lat) && Number.isFinite(+x.city.lon)) ? { name:String(x.city.name||'').slice(0,60)||DEF.city.name, lat:+x.city.lat, lon:+x.city.lon } : DEF.city };
 }
 const D = { settings: JSON.parse(JSON.stringify(DEF)), entries: [], plan: clonePlan() };
@@ -53,7 +53,7 @@ let installEvt = null;
 function load() {
   try {
     const raw = localStorage.getItem(KEY) || 'null';
-    if (raw.length > 5_000_000) throw new Error('stored data too large');
+    if (raw.length > 20_000_000) throw new Error('stored data too large');
     const r = JSON.parse(raw);
     if (r && typeof r === 'object' && !Array.isArray(r)) {
       D.settings = cleanSettings(r.settings);
@@ -83,12 +83,18 @@ function load() {
         }
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    // اگه خوندن داده خطا داد، یه نسخه از داده خام نگه دار تا روش نوشته نشه
+    try { const raw = localStorage.getItem(KEY); if (raw) localStorage.setItem(KEY + '.rescue', raw); } catch (_) { loadFailed = true; }
+  }
 }
+let loadFailed = false;
 function persist() {
+  if (loadFailed) { toast('داده قبلی خوانده نشد؛ برای حفظ آن ذخیره متوقف شد'); return; }
   try { localStorage.setItem(KEY, JSON.stringify(D)); }
   catch (e) { toast('ذخیره نشد؛ حافظهٔ مرورگر پر یا مسدوده'); }
   try { snapBrief(); } catch (e) {}
+  try { syncNative(); } catch (e) {}
 }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
@@ -645,7 +651,7 @@ function viewSettings(m) {
     <div class="sw"><label for="vr">جواب صوتی بعد از ثبت (اگه گوشی صدای فارسی داشته باشه)</label><input id="vr" type="checkbox" ${s.voiceReply ? 'checked' : ''} data-a="vr"></div></div>
   <div class="card"><h2>پشتیبان و انتقال</h2>
     <div class="line"><button class="btn ghost sm" data-a="exjson">پشتیبان (JSON)</button><button class="btn ghost sm" data-a="excsv">خروجی اکسل (CSV)</button><button class="btn ghost sm" data-a="imp">بازیابی از فایل</button></div>
-    <input id="file" type="file" accept="application/json,.json" hidden>
+    <input id="file" type="file" accept=".json,application/json,application/octet-stream,text/plain" hidden>
     <p class="hint">اطلاعات فعلاً فقط در همین مرورگر ذخیره می‌شود و بین دستگاه‌ها همگام نیست؛ مرتب پشتیبان بگیر.</p></div>
   <div class="card"><h2>نصب و بازنشانی</h2>
     ${installEvt ? '<button class="btn" data-a="install">نصب برنامه روی گوشی</button>' : '<p class="hint">برای نصب: منوی مرورگر ← «Add to Home screen» (در آیفون: Share ← Add to Home Screen).</p>'}
@@ -654,7 +660,7 @@ function viewSettings(m) {
 function render() {
   const m = compute(), app = $('#app');
   try { app.innerHTML = ({ dash: viewDash, plan: viewPlan, money: viewMoney, market: viewMarket, set: viewSettings }[UI.tab])(m); }
-  catch (err) { console.error(err); app.innerHTML = `<div class="card"><h2>خطا در نمایش</h2><div class="empty">${esc(String(err && err.message || err))}</div><button class="btn" id="fixbtn">بازنشانی نمایش</button></div>`; const fb = document.getElementById('fixbtn'); if (fb) fb.onclick = () => { UI.tab = 'dash'; try { D.plan.log = []; } catch (e) {} render(); }; }
+  catch (err) { console.error(err); app.innerHTML = `<div class="card"><h2>خطا در نمایش</h2><div class="empty">${esc(String(err && err.message || err))}</div><button class="btn" id="fixbtn">بازنشانی نمایش</button></div>`; const fb = document.getElementById('fixbtn'); if (fb) fb.onclick = () => { UI.tab = 'dash'; render(); }; }
   if (!UI._seen) { UI._seen = 1; UI.enter = true; }
   app.classList.toggle('enter', !!UI.enter); UI.enter = false;
   try { motionAfter(app); } catch (e) {}
@@ -681,7 +687,15 @@ function closeSheet() { const sh = $('#sheet'); sh.hidden = true; sh.innerHTML =
 D.settings.pin = null;
 
 /* ---------- files ---------- */
-function download(name, mime, text) {
+async function download(name, mime, text) {
+  if (isNativeApp()) {
+    try {
+      const { Filesystem, Share } = window.Capacitor.Plugins;
+      const f = await Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+      await Share.share({ title: name, files: [f.uri] });
+    } catch (e) { if (!/cancel/i.test(String(e && e.message))) toast('خروجی گرفته نشد: ' + String((e && e.message) || e)); }
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -756,7 +770,7 @@ document.addEventListener('change', ev => {
   }
   if (ev.target.id !== 'file') return;
   const f = ev.target.files[0]; if (!f) return;
-  if (f.size > 5 * 1024 * 1024) { toast('حجم فایل پشتیبان باید کمتر از ۵ مگابایت باشد'); ev.target.value = ''; return; }
+  if (f.size > 20 * 1024 * 1024) { toast('حجم فایل پشتیبان باید کمتر از ۲۰ مگابایت باشد'); ev.target.value = ''; return; }
   const rd = new FileReader();
   rd.onload = () => {
     try {
@@ -861,7 +875,7 @@ function beep() {
   try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
 }
 function pomoTick() {
-  P.left--;
+  P.left = Math.max(0, Math.round((P.end - Date.now()) / 1000));
   if (P.left <= 0) {
     clearInterval(P.t); P.run = false; beep();
     P.mode = P.mode === 'work' ? 'rest' : 'work'; P.left = P.mode === 'work' ? 1500 : 300;
@@ -930,7 +944,7 @@ document.addEventListener('click', ev => {
     savePlan(); toast(n ? `${fmt(n)} کار از روال ثابت اضافه شد` : 'روال ثابت از قبل اضافه شده');
   }
   else if (a === 'aiplan') aiPlan();
-  else if (a === 'pstart') { if (P.run) { clearInterval(P.t); P.run = false; } else { P.run = true; P.t = setInterval(pomoTick, 1000); } updPomo(); }
+  else if (a === 'pstart') { if (P.run) { clearInterval(P.t); P.run = false; } else { P.run = true; P.end = Date.now() + P.left * 1000; P.t = setInterval(pomoTick, 1000); } updPomo(); }
   else if (a === 'preset') { clearInterval(P.t); P.run = false; P.mode = 'work'; P.left = 1500; updPomo(); }
   else if (a === 'hdot') { const hb = pl.habits.find(x => x.id === id), k = b.dataset.d; if (hb) { if (hb.days[k]) delete hb.days[k]; else hb.days[k] = true; savePlan(); } }
   else if (a === 'hdel') twoStep('hdel' + id, b, '؟', () => { pl.habits = pl.habits.filter(x => x.id !== id); savePlan(); });
@@ -1034,7 +1048,7 @@ async function reviewWeek() {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'review') reviewWeek();
-  else if (b.dataset.a === 'pfocus') { if (!P.run) { P.run = true; P.mode = 'work'; if (P.left <= 0) P.left = 1500; P.t = setInterval(pomoTick, 1000); } toast('تمرکز شروع شد: ' + ((D.plan.tasks.find(x => x.id === b.dataset.id) || {}).title || '')); updPomo(); }
+  else if (b.dataset.a === 'pfocus') { if (!P.run) { P.run = true; P.mode = 'work'; if (P.left <= 0) P.left = 1500; P.end = Date.now() + P.left * 1000; P.t = setInterval(pomoTick, 1000); } toast('تمرکز شروع شد: ' + ((D.plan.tasks.find(x => x.id === b.dataset.id) || {}).title || '')); updPomo(); }
   else if (b.dataset.a === 'ptoggle') { try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} }
 });
 
@@ -1451,8 +1465,36 @@ async function enableNotif() {
   if (!plug) { try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync) await reg.periodicSync.register('m4l7ki-brief', { minInterval: 12 * 3600 * 1000 }); } catch (e) {} }
   showNotif('m4l7ki', 'اعلان‌ها فعال شد.', 'hello'); render(); snapBrief();
 }
+let syncT = null;
+function syncNative() {
+  if (!isNativeApp() || !lnPlug()) return;
+  clearTimeout(syncT);
+  syncT = setTimeout(async () => {
+    try {
+      const plug = lnPlug(), s = D.settings.notif || {};
+      const pend = await plug.getPending();
+      if (pend.notifications.length) await plug.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
+      if (!s.on) return;
+      const now = Date.now(), list = [], early = s.taskMin || 10;
+      D.plan.tasks.filter(t => !t.done && t.time).forEach(t => {
+        const due = new Date(t.date + 'T' + t.time + ':00').getTime();
+        if (due <= now) return;
+        const at = due - early * 60000 > now ? due - early * 60000 : due;
+        list.push({ id: lnId('t' + t.id), title: 'یادآوری: ' + t.title, body: 'ساعت ' + faDig(t.time), at });
+      });
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(); d.setDate(d.getDate() + i);
+        const at = new Date(dkey(d) + 'T' + (s.brief || '08:00') + ':00').getTime();
+        if (at > now) list.push({ id: lnId('brief' + dkey(d)), title: 'm4l7ki', body: 'برنامه امروزت رو ببین.', at });
+      }
+      list.sort((x, y) => x.at - y.at);
+      if (list.length) await plug.schedule({ notifications: list.slice(0, 60).map(n => ({ id: n.id, title: n.title, body: n.body, schedule: { at: new Date(n.at), allowWhileIdle: true } })) });
+    } catch (e) {}
+  }, 800);
+}
+setTimeout(syncNative, 2500);
 function checkNotifs() {
-  if (!canNotify()) return;
+  if (isNativeApp() || !canNotify()) return;
   const s = D.settings.notif, now = new Date(), cur = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'), tk = todayKey();
   if (s.lastBrief !== tk && cur >= (s.brief || '08:00')) { s.lastBrief = tk; persist(); showNotif(`${greet()} ${D.settings.name || ''}`.trim(), briefText(briefData()), 'brief'); }
   s.fired = s.fired || {};
@@ -1465,7 +1507,7 @@ setInterval(checkNotifs, 30000);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'notifon') enableNotif();
-  else if (b.dataset.a === 'notifoff') { (D.settings.notif = D.settings.notif || {}).on = false; persist(); render(); }
+  else if (b.dataset.a === 'notifoff') { (D.settings.notif = D.settings.notif || {}).on = false; persist(); syncNative(); render(); }
   else if (b.dataset.a === 'tgsave') {
     const t = $('#tgtoken').value.trim(), c = $('#tgchat').value.trim();
     D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: D.settings.tg.on }; persist(); toast('ذخیره شد');

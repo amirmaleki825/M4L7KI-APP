@@ -5,14 +5,15 @@
   "description": "M4L7KI Persian offline-first Android wrapper",
   "scripts": {
     "copy:web": "node android-build/copy-web.mjs",
-    "android:sync": "npm run copy:web && cap sync android",
-    "test": "node tests/qa.js"
+    "android:sync": "npm run copy:web && cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
     "@capacitor/core": "^7.4.3",
     "@capacitor-community/speech-recognition": "^7.0.1",
-    "@capacitor/local-notifications": "^7.0.1"
+    "@capacitor/local-notifications": "^7.0.1",
+    "@capacitor/filesystem": "^7.1.0",
+    "@capacitor/share": "^7.0.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3"

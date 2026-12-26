@@ -27,13 +27,15 @@ function numVal(t){
   return Object.prototype.hasOwnProperty.call(NUM,t)?NUM[t]:null;
 }
 function groupVal(toks){
-  let total=0,cur=0;
+  let total=0,cur=0,last=0;
   for(const t of toks){
     if(t==='و')continue;
     if(t==='نیم'){cur+=.5;continue}
-    if(MUL[t]){total+=(cur||1)*MUL[t];cur=0;continue}
+    if(MUL[t]){total+=(cur||1)*MUL[t];cur=0;last=MUL[t];continue}
     const v=numVal(t); if(v!==null)cur+=v;
   }
+  // محاوره: «دو میلیون و پونصد» یعنی ۲٬۵۰۰٬۰۰۰
+  if(last>=1e6&&cur>0&&cur<1000)cur*=cur<1?last:last/1000;
   return Math.round(total+cur);
 }
 function parseAmount(text){
