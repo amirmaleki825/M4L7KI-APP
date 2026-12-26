@@ -292,6 +292,12 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--gold)!im
 .trow.in .tx{color:#6FD08C}.trow.out .tx{color:#E5645A}
 .trow .del{margin:0}
 .wt-ico{display:inline-block;animation:floaty 3s ease-in-out infinite}
+.card.hero{position:relative;overflow:hidden}
+.card.hero::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 40%,rgba(201,166,88,.08) 50%,transparent 60%);background-size:220% 220%;animation:sheen 7s ease-in-out infinite;pointer-events:none}
+@keyframes sheen{0%{background-position:120% 0}50%{background-position:-20% 100%}100%{background-position:120% 0}}
+@keyframes ringglow{0%,100%{filter:drop-shadow(0 0 0 rgba(201,166,88,0))}50%{filter:drop-shadow(0 0 6px rgba(201,166,88,.55))}}
+.enter .ring{animation:ringin 1s .2s cubic-bezier(.2,.8,.2,1) backwards,ringglow 4s ease-in-out .9s infinite}
+@media (prefers-reduced-motion:reduce){.card.hero::after{animation:none!important}}
 @keyframes bump{0%{transform:scale(1)}30%{transform:scale(1.045)}100%{transform:scale(1)}}
 .tile.bump{animation:bump .5s cubic-bezier(.3,1.6,.5,1)}
 .sub-h{margin:16px 0 8px;font-size:12px;color:var(--mut);position:relative;padding-bottom:7px;animation:rise .5s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0)*120ms + .1s)}

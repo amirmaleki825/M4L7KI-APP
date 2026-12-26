@@ -1069,7 +1069,7 @@ const MKEY = 'm4l7ki.mk';
 const M = { vals: {}, hist: {}, prev: {}, updated: 0, status: 'idle', err: '' };
 try { const r = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (r && typeof r === 'object') { M.vals = Object.fromEntries(Object.entries(r.vals || {}).filter(([k,v]) => MK.some(x=>x.id===k) && v && Number.isFinite(+v.p) && +v.p>0 && Number.isFinite(+v.ts)).map(([k,v])=>[k,Object.assign({p:+v.p,ch:Number.isFinite(+v.ch)?+v.ch:null,ts:+v.ts},v.est?{est:1}:{})])); M.hist = Object.fromEntries(Object.entries(r.hist || {}).filter(([k,v])=>MK.some(x=>x.id===k)&&Array.isArray(v)).map(([k,v])=>[k,v.filter(n=>Number.isFinite(+n)&&+n>0).slice(-48).map(Number)])); M.updated = Number(r.updated)||0; } } catch (e) {}
 function mkSave() { try { localStorage.setItem(MKEY, JSON.stringify({ vals: M.vals, hist: M.hist, updated: M.updated })); } catch (e) {} }
-const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com', 'www.isna.ir', 'www.mehrnews.com', 'www.irna.ir', 'www.khabaronline.ir', 'www.tabnak.ir', 'www.yjc.ir'];
+const NET_HOSTS = ['api.nobitex.ir', 'api.wallex.ir', 'api.gold-api.com', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'akharinkhabar.ir', 'www.akharinkhabar.ir', 'news.google.com', 'www.isna.ir', 'www.mehrnews.com', 'www.irna.ir', 'www.khabaronline.ir', 'www.tabnak.ir', 'www.yjc.ir', 'open.er-api.com', 'api.aladhan.com'];
 function checkHost(url) {
   const parsed = new URL(url);
   const ok = NET_HOSTS.includes(parsed.hostname) || /^call\d+\.tgju\.org$/.test(parsed.hostname);
@@ -1158,6 +1158,16 @@ async function refreshMarkets(manual) {
       [['btc', 'BTCUSDT'], ['eth', 'ETHUSDT'], ['ton', 'TONUSDT']].forEach(([id, k]) => { if (!M.vals[id] && g(k)) { mkSet(id, pnum(g(k).lastPrice), pnum(g(k)['24h_ch'])); got++; } });
       if (!M.vals.usd && g('USDTTMN')) { mkSet('usd', pnum(g('USDTTMN').lastPrice), pnum(g('USDTTMN')['24h_ch'])); got++; }
     } catch (e2) { errs.push('wallex'); }
+  }
+  if ((!M.vals.eur || !M.vals.aed) && M.vals.usd) {
+    // tgju گاهی برای یورو/درهم جواب نمی‌ده؛ از نرخ جهانی لحظه‌ای روی دلاری که داریم حساب می‌کنیم (برچسب «تخمینی»)
+    try {
+      const j = await fetchJSON('https://open.er-api.com/v6/latest/USD'), r = j && j.rates;
+      if (r) {
+        if (!M.vals.eur && r.EUR) { mkSet('eur', M.vals.usd.p / r.EUR, null); M.vals.eur.est = 1; got++; }
+        if (!M.vals.aed && r.AED) { mkSet('aed', M.vals.usd.p / r.AED, null); M.vals.aed.est = 1; got++; }
+      }
+    } catch (e) { errs.push('fx'); }
   }
   if (!M.vals.g18 && M.vals.usd) {
     // آخرین راه برای طلا: محاسبه از انس جهانی × دلار (برچسب «تخمینی»)
@@ -1345,10 +1355,47 @@ function widgetNews() {
 }
 let nwTimer = null;
 function nwAuto() { clearInterval(nwTimer); nwTimer = setInterval(() => { if (!document.hidden) refreshNews(); }, 30 * 60000); }
+
+/* ---------- اوقات شرعی ---------- */
+const PRKEY = 'm4l7ki.pr';
+const PR = { t: null, updated: 0, status: 'idle' };
+try { const r = JSON.parse(localStorage.getItem(PRKEY) || 'null'); if (r && r.t) { PR.t = r.t; PR.updated = Number(r.updated) || 0; } } catch (e) {}
+function prSave() { try { localStorage.setItem(PRKEY, JSON.stringify({ t: PR.t, updated: PR.updated })); } catch (e) {} }
+const PR_LBL = { Fajr: 'اذان صبح', Sunrise: 'طلوع آفتاب', Dhuhr: 'اذان ظهر', Asr: 'عصر', Maghrib: 'اذان مغرب', Isha: 'عشا' };
+const PR_ORDER = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+function prIsToday() { return PR.updated && dayKeyOf(PR.updated) === todayKey(); }
+async function refreshPrayer(manual) {
+  if (PR.status === 'loading') return;
+  PR.status = 'loading'; prPaint();
+  const c = D.settings.city || DEF.city;
+  try {
+    const d = new Date();
+    const j = await fetchJSON(`https://api.aladhan.com/v1/timings/${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}?latitude=${c.lat}&longitude=${c.lon}&method=7`);
+    const t = j && j.data && j.data.timings;
+    if (t) {
+      PR.t = {}; PR_ORDER.forEach(k => { PR.t[k] = String(t[k] || '').slice(0, 5); });
+      PR.updated = Date.now(); PR.status = 'ok'; prSave();
+    } else PR.status = 'err';
+  } catch (e) { PR.status = 'err'; if (manual) toast('اوقات شرعی دریافت نشد؛ اینترنت رو چک کن'); }
+  prPaint(true);
+}
+function prPaint(done) { if (done && UI.tab === 'dash' && $('#sheet').hidden) render(); }
+function widgetPrayer() {
+  if (!PR.t || !prIsToday()) return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اوقات شرعی</h2><button class="lnk" data-a="prrefresh" style="background:none;border:0;color:var(--gold)">دریافت</button></div><div class="empty">${PR.status === 'loading' ? 'در حال دریافت…' : 'هنوز گرفته نشده'}</div></div>`;
+  const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
+  const toM = s => { const [h, mm] = s.split(':').map(Number); return h * 60 + mm; };
+  const next = PR_ORDER.find(k => toM(PR.t[k]) > nowM) || PR_ORDER[0];
+  const rows = PR_ORDER.map((k, i) => `<div class="trow item" style="--i:${i};${k === next ? 'color:var(--gold);font-weight:700' : ''}"><span>${PR_LBL[k]}${k === next ? ' ◂ بعدی' : ''}</span><b class="num">${faDig(PR.t[k])}</b></div>`).join('');
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اوقات شرعی · ${esc((D.settings.city || DEF.city).name)}</h2><button class="ib" style="width:34px;height:34px" data-a="prrefresh" aria-label="بروزرسانی">⟳</button></div>${rows}</div>`;
+}
+let prTimer = null;
+function prAuto() { clearInterval(prTimer); prTimer = setInterval(() => { if (!document.hidden && !prIsToday()) refreshPrayer(); }, 3 * 3600000); }
+
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a;
   if (a === 'wtrefresh') refreshWeather(true);
+  else if (a === 'prrefresh') refreshPrayer(true);
   else if (a === 'nwrefresh') refreshNews(true);
   else if (a === 'citysearch') {
     const q = ($('#citysearch') || {}).value; const qq = (q || '').trim();
@@ -1361,7 +1408,7 @@ document.addEventListener('click', ev => {
     }).catch(() => toast('جستجو انجام نشد؛ اینترنت رو چک کن'));
   }
   else if (a === 'citypick') {
-    D.settings.city = { name: b.dataset.name, lat: +b.dataset.lat, lon: +b.dataset.lon }; persist(); toast('شهر ذخیره شد'); render(); refreshWeather();
+    D.settings.city = { name: b.dataset.name, lat: +b.dataset.lat, lon: +b.dataset.lon }; persist(); toast('شهر ذخیره شد'); render(); refreshWeather(); refreshPrayer();
   }
 });
 
@@ -1446,8 +1493,8 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', market: 'بازار', weather: 'هوا', prayer: 'اوقات شرعی', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
+const WDEF = [['today', 1], ['market', 1], ['weather', 1], ['prayer', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
@@ -1473,7 +1520,7 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), market: widgetMarket, weather: widgetWeather, prayer: widgetPrayer, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
@@ -1518,6 +1565,7 @@ if (new URLSearchParams(location.search).get('voice') === '1') setTimeout(() => 
   setTimeout(() => refreshMarkets(), 1200); mkAuto(); setTimeout(checkNotifs, 3000);
   setTimeout(() => refreshWeather(), 1500); wtAuto();
   setTimeout(() => refreshNews(), 1800); nwAuto();
+  setTimeout(() => refreshPrayer(), 2100); prAuto();
 })();
 
 /* ---------- live clock (24h) ---------- */
