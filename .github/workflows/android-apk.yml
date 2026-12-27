@@ -77,10 +77,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: انتشار APK در GitHub Release برای تگ نسخه
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: M4L7KI ${{ github.ref_name }}
-          generate_release_notes: true
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: انتشار لینک دانلود ثابت
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk M4L7KI.apk
+          gh release create "build-${{ github.run_number }}" M4L7KI.apk --title "M4L7KI ${{ github.run_number }}" --notes "M4L7KI" --latest
