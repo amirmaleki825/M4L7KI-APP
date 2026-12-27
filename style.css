@@ -381,3 +381,13 @@ body[data-dir=prev] #app.enter{animation:slin2 .38s cubic-bezier(.2,.9,.2,1)}
 @keyframes slin{from{transform:translateX(-28px);opacity:.3}to{transform:none;opacity:1}}
 @keyframes slin2{from{transform:translateX(28px);opacity:.3}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.cd,#app.enter{animation:none!important}}
+
+/* آپدیت ۷ */
+.ib.sup{width:34px;height:34px;color:var(--gold);display:flex;align-items:center;justify-content:center;border-color:rgba(212,175,55,.45);animation:glow 3s ease-in-out infinite}
+.gate{position:relative}
+.ib.sup.corner{position:absolute;top:0;left:16px}
+.chl{background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.chl summary{font-weight:700;display:flex;justify-content:space-between;cursor:pointer}
+.chl[open] summary{margin-bottom:8px}
+.chl .task{display:flex;align-items:center;gap:10px;padding:5px 0}
+.chl .line{margin-top:8px}

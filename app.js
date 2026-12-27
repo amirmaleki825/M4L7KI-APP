@@ -38,6 +38,9 @@ function cleanPlan(r) {
     bills: (Array.isArray(src.bills) ? src.bills : []).slice(-300).filter(x => x && +x.amt > 0 && +x.day >= 1 && +x.day <= 31).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), amt: +x.amt, day: Math.floor(+x.day), total: Math.max(0, Math.floor(+x.total) || 0), paidCount: Math.max(0, Math.floor(+x.paidCount) || 0), lastPaid: String(x.lastPaid || '').slice(0,10) })),
     debts: (Array.isArray(src.debts) ? src.debts : []).slice(-2000).filter(x => x && +x.amt > 0 && (x.dir === 'owe' || x.dir === 'owed')).map(x => ({ id: String(x.id || uid()).slice(0,80), who: String(x.who || '').slice(0,60), amt: +x.amt, paid: Math.max(0, +x.paid || 0), dir: x.dir, ts: +x.ts || Date.now() })),
     debtsMigrated: !!src.debtsMigrated,
+    cards: (Array.isArray(src.cards) ? src.cards : []).slice(-50).filter(x => x && x.name).map(x => ({ id: String(x.id || uid()).slice(0,80), name: String(x.name).slice(0,60), bal: Number(x.bal) || 0 })),
+    lists: (Array.isArray(src.lists) ? src.lists : []).slice(0,50).filter(x => x && x.title && Array.isArray(x.items)).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title).slice(0,60), open: !!x.open, items: x.items.slice(0,100).filter(i => i && i.t).map(i => ({ t: String(i.t).slice(0,120), done: !!i.done })) })),
+    car: src.car && typeof src.car === 'object' ? { km: +src.car.km || 0, oil: +src.car.oil || 0, ins: /^\d{4}-\d{2}-\d{2}$/.test(src.car.ins) ? src.car.ins : '', insp: /^\d{4}-\d{2}-\d{2}$/.test(src.car.insp) ? src.car.insp : '' } : null,
     goals: (Array.isArray(src.goals) ? src.goals : []).slice(-100).filter(x => x && +x.target > 0).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), target: +x.target, saved: Math.max(0, +x.saved || 0) })),
     events: (Array.isArray(src.events) ? src.events : []).slice(-200).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), date: x.date })) };
 }
@@ -534,9 +537,10 @@ function renderTabs() {
   $('#tabs').innerHTML = T.map(([id, n]) => `<button class="${UI.tab === id ? 'on' : ''}" data-a="tab" data-id="${id}" aria-label="${n}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[id]}</svg>${n}</button>`).join('');
 }
 const meterCls = r => r >= 1 ? 'bad' : r >= .85 ? 'warn' : '';
-const avatar = () => D.settings.avatar || 'avatar.jpg';
+const avatar = () => D.settings.avatar || (LIC && LIC.owner ? 'avatar.jpg' : 'logo.png');
+const myName = () => D.settings.name || (LIC && LIC.owner ? 'امیر' : '');
 function head(m) {
-  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}</div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
+  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}${tgBtn()}</div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
 }
 function itemHtml(e) {
   const d = new Date(e.ts);
@@ -545,22 +549,23 @@ function itemHtml(e) {
 function viewHome(m) {
   const left = m.base - m.today, r = m.base > 0 ? m.today / m.base : (m.today > 0 ? 1 : 0);
   let h = head(m);
-  if (!m.salaryIn) h += `<div class="banner"><span>واریزی ماهانه <b class="num">${fmt(D.settings.income)}</b> تومان رسیده؟</span><button class="btn" data-a="salary">رسید، ثبت کن</button></div>`;
+  if (!D.settings.income) h += `<div class="banner"><span>اول مبلغ و روز واریزت رو وارد کن.</span><button class="btn" data-a="tab" data-id="set">تنظیم</button></div>`;
+  else if (!m.salaryIn) h += `<div class="banner"><span>واریزی ماهانه <b class="num">${fmt(D.settings.income)}</b> تومان رسیده؟</span><button class="btn" data-a="salary">رسید، ثبت کن</button></div>`;
   const over = CATS.filter(c => (m.byCat[c.id] || 0) > D.settings.income * pct(c.id) / 100 && pct(c.id) > 0);
   if (over.length) h += `<div class="banner bad"><span>از بودجهٔ این بخش‌ها رد شدی: <b>${over.map(c => c.name).join('، ')}</b></span></div>`;
   let insight = '', ic = '';
   if (m.cycOut === 0) insight = 'هنوز این ماه خرجی ثبت نشده.';
   else if (m.runway < m.c.left) { ic = 'bad'; insight = `با این روند پولت حدود ${fmt(Math.floor(m.runway))} روز دیگه تموم می‌شه، یعنی ${fmt(m.c.left - Math.floor(m.runway))} روز قبل از واریز بعدی. روزی ${fmt(m.base)} تومان رو رعایت کن.`; }
-  else insight = `با این روند تا واریز بعدی حدود ${fmt(m.balance - m.avg * m.c.left)} تومان باقی می‌مونه.`;
+  else if (D.settings.income) insight = `با این روند تا واریز بعدی حدود ${fmt(m.balance - m.avg * m.c.left)} تومان باقی می‌مونه.`;
   h += `<div class="card hero">
     <div><div class="lbl">باقی‌مانده پولت</div><div class="big num">${fmt(m.balance)}<small>تومان</small></div></div>
     <div class="stats">
-      <div class="stat"><span class="lbl">تا واریز بعدی</span><b class="num">${fmt(m.c.left)} روز</b></div>
+      <div class="stat"><span class="lbl">تا واریز بعدی</span><b class="num">${fmt(D.settings.income ? m.c.left : 0)} روز</b></div>
       <div class="stat ${left < 0 ? 'bad' : 'good'}"><span class="lbl">سقف امروز</span><b class="num">${fmt(Math.max(0, left))}</b></div>
       <div class="stat"><span class="lbl">امروز خرج شده</span><b class="num">${fmt(m.today)}</b></div>
     </div>
     <div><div class="meter ${meterCls(r)}"><i style="width:${Math.min(100, r * 100)}%"></i></div>
-    <div class="meta" style="margin-top:6px"><span>واریز بعدی: ${fmtDay(m.c.next)}</span><span>سقف روزانه حدود ${fmt(m.base)}</span></div></div>
+    <div class="meta" style="margin-top:6px"><span>واریز بعدی: ${D.settings.income ? fmtDay(m.c.next) : 'تنظیم نشده'}</span><span>سقف روزانه حدود ${fmt(m.base)}</span></div></div>
     <div class="insight ${ic}">${insight}</div>
   </div>`;
   h += `<div class="card"><h2>بودجهٔ این ماه <button class="lnk" data-a="tab" data-id="set">ویرایش</button></h2>`;
@@ -648,8 +653,8 @@ function viewSettings(m) {
   <div class="card"><h2>عکس پروفایل</h2><div class="line"><img class="av big" src="${avatar()}" alt=""><button class="btn ghost sm" data-a="avpick">انتخاب عکس</button>${s.avatar ? '<button class="btn danger sm" data-a="avreset">برگرداندن عکس اصلی</button>' : ''}</div><input id="avf" type="file" accept="image/*" hidden></div>
   <div class="card"><h2>واریزی و چرخهٔ ماهانه</h2>
     <div class="field"><label for="nm">اسمی که باهات صدا بزنم</label><input id="nm" value="${esc(s.name || '')}"></div>
-    <div class="field"><label for="inc">مبلغ واریزی ماهانه (تومان)</label><input id="inc" inputmode="numeric" value="${s.income.toLocaleString('en-US')}"></div>
-    <div class="field"><label for="pay">روز واریز در ماه شمسی (۱ تا ۲۸)</label><input id="pay" inputmode="numeric" value="${s.payday}"></div>
+    <div class="field"><label for="inc">مبلغ واریزی ماهانه (تومان)</label><input id="inc" inputmode="numeric" value="${s.income ? s.income.toLocaleString('en-US') : ''}"></div>
+    <div class="field"><label for="pay">روز واریز در ماه شمسی (۱ تا ۲۸)</label><input id="pay" inputmode="numeric" value="${s.income ? s.payday : ''}"></div>
     <button class="btn" data-a="savecfg">ذخیرهٔ مبلغ و روز</button></div>
   ${licCard()}
   <div class="card"><h2>سهم هر دسته از واریزی (٪)</h2>
@@ -732,7 +737,7 @@ const intOf = s => parseInt(norm(String(s)).replace(/\D/g, ''), 10);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, s = D.settings;
-  if (a === 'tab') { const order = ['dash', 'plan', 'money', 'market', 'set']; if (order.includes(id)) document.body.dataset.dir = order.indexOf(id) >= order.indexOf(UI.tab) ? 'next' : 'prev'; if (['home', 'ledger', 'report', 'bills', 'debts'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
+  if (a === 'tab') { const order = ['dash', 'plan', 'money', 'market', 'set']; if (order.includes(id)) document.body.dataset.dir = order.indexOf(id) >= order.indexOf(UI.tab) ? 'next' : 'prev'; if (['home', 'ledger', 'report', 'bills', 'debts', 'cards'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
   else if (a === 'filter') { UI.f = id; UI.tab = 'money'; UI.sub = 'ledger'; UI.enter = true; render(); }
   else if (a === 'salary') saveEntry({ id: uid(), ts: Date.now(), type: 'in', amt: s.income, cat: 'in', note: 'واریزی ماهانه', salary: true });
   else if (a === 'cat' && UI.pending) { const p = UI.pending; UI.pending = null; renderPending(); saveEntry({ id: uid(), ts: p.ts, type: 'out', amt: p.amt, cat: id, note: p.note }); }
@@ -749,7 +754,7 @@ document.addEventListener('click', ev => {
   else if (a === 'savecfg') {
     const inc = intOf($('#inc').value), pd = intOf($('#pay').value);
     if (!(inc >= 1000) || !(pd >= 1 && pd <= 28)) { toast('مبلغ یا روز واریز درست نیست'); return; }
-    s.name = ($('#nm').value || '').trim().slice(0, 20) || 'امیر'; s.income = inc; s.payday = pd; csCache.clear(); persist(); render(); toast('ذخیره شد');
+    s.name = ($('#nm').value || '').trim().slice(0, 20) ; s.income = inc; s.payday = pd; csCache.clear(); persist(); render(); toast('ذخیره شد');
   }
   else if (a === 'savepct') {
     const next = {}; let t = 0;
@@ -888,6 +893,7 @@ function viewPlan(m) {
   });
   h += `<form class="line" id="habitform" autocomplete="off"><input id="hin" placeholder="عادت جدید"><button class="btn ghost" type="submit">افزودن</button></form></div>`;
   h += `<div class="card"><h2>حال امروز</h2><div class="chips">${MOODS.map((n, i) => `<button class="fchip ${mood === i + 1 ? 'on' : ''}" data-a="mood" data-id="${i + 1}">${n}</button>`).join('')}</div></div>`;
+  h += listsCard() + carCard();
   h += `<div class="card"><h2>کارهای انجام‌شده در ۷ روز اخیر</h2><canvas id="c-plan"></canvas></div>`;
   return h;
 }
@@ -1039,7 +1045,7 @@ function heroToday(m, tasks) {
     const when = nx.time ? (mt > 0 ? `${mt >= 60 ? fmt(Math.floor(mt / 60)) + ' ساعت و ' : ''}${fmt(mt % 60)} دقیقه دیگه` : mt > -30 ? 'الان' : 'گذشته') : 'بدون ساعت';
     nxt = `<div class="next"><div class="main"><span class="lbl">بعدی · ${when}</span><b>${esc(nx.title)}</b></div><div class="line" style="flex:none"><button class="btn sm" data-a="pfocus" data-id="${nx.id}">تمرکز</button><button class="btn ghost sm" data-a="ptoggle" data-id="${nx.id}">انجام شد</button></div></div>`;
   }
-  return `<div class="card hero"><div class="line" style="flex-wrap:nowrap;gap:14px"><div class="ring" style="--p:${score}"><b class="num">${fmt(score)}٪</b></div><div class="main" style="flex:1;min-width:0"><div class="lbl">${greet()}</div><b style="font-size:22px">${esc(D.settings.name || 'امیر')}</b><div class="lbl">امتیاز امروز از کار و عادت</div></div></div>
+  return `<div class="card hero"><div class="line" style="flex-wrap:nowrap;gap:14px"><div class="ring" style="--p:${score}"><b class="num">${fmt(score)}٪</b></div><div class="main" style="flex:1;min-width:0"><div class="lbl">${greet()}</div><b style="font-size:22px">${esc(myName())}</b><div class="lbl">امتیاز امروز از کار و عادت</div></div></div>
     <div class="stats"><div class="stat"><span class="lbl">کارها</span><b class="num">${fmt(doneT)} از ${fmt(tasks.length)}</b></div><div class="stat"><span class="lbl">عادت‌ها</span><b class="num">${fmt(doneH)} از ${fmt(hb.length)}</b></div><button class="stat ${left < 0 ? 'bad' : 'good'}" data-a="tab" data-id="home" style="background:none;border:0;text-align:right;padding:0"><span class="lbl">پول امروز</span><b class="num">${fmt(Math.max(0, left))}</b></button></div>${nxt}</div>`;
 }
 async function reviewWeek() {
@@ -1461,7 +1467,7 @@ async function showNotif(title, body, tag) {
 }
 function briefData() {
   const m = compute(), tk = todayKey(), ts = D.plan.tasks.filter(t => t.date === tk).sort(taskSort), nx = nextTask(ts);
-  return { name: D.settings.name || 'امیر', n: ts.filter(t => !t.done).length, first: nx ? nx.title : '', time: nx ? nx.time : '', left: Math.max(0, Math.round(m.base - m.today)) };
+  return { name: myName(), n: ts.filter(t => !t.done).length, first: nx ? nx.title : '', time: nx ? nx.time : '', left: Math.max(0, Math.round(m.base - m.today)) };
 }
 function briefText(d) {
   return `${d.n ? faDig(d.n) + ' کار برای امروز داری' + (d.first ? '، اولیش: ' + d.first + (d.time ? ' ساعت ' + faDig(d.time) : '') : '') : 'امروز کاری ثبت نشده'}. سقف خرج امروز ${fmt(d.left)} تومان.`;
@@ -1567,7 +1573,7 @@ function widgetList() {
 function widgetMoney(m) {
   const left = m.base - m.today, r = m.base > 0 ? m.today / m.base : (m.today > 0 ? 1 : 0);
   return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">پول</h2><button class="lnk" data-a="tab" data-id="home" style="background:none;border:0;color:var(--gold)">جزئیات</button></div>
-    <div class="stats"><div class="stat"><span class="lbl">باقی‌مانده</span><b class="num">${fmt(m.balance)}</b></div><div class="stat ${left < 0 ? 'bad' : 'good'}"><span class="lbl">سقف امروز</span><b class="num">${fmt(Math.max(0, left))}</b></div><div class="stat"><span class="lbl">تا واریز</span><b class="num">${fmt(m.c.left)} روز</b></div></div>
+    <div class="stats"><div class="stat"><span class="lbl">باقی‌مانده</span><b class="num">${fmt(m.balance)}</b></div><div class="stat ${left < 0 ? 'bad' : 'good'}"><span class="lbl">سقف امروز</span><b class="num">${fmt(Math.max(0, left))}</b></div><div class="stat"><span class="lbl">تا واریز</span><b class="num">${fmt(D.settings.income ? m.c.left : 0)} روز</b></div></div>
     <div class="meter ${meterCls(r)}"><i style="width:${Math.min(100, r * 100)}%"></i></div></div>`;
 }
 function widgetShop() {
@@ -1598,8 +1604,8 @@ function viewDash(m) {
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
 function viewMoney(m) {
-  const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
-  const body = ({ home: viewHome, ledger: viewLedger, report: viewReport, bills: viewBills, debts: viewDebts })[sub](m);
+  const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['cards', 'کارت‌ها'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
+  const body = ({ home: viewHome, ledger: viewLedger, report: viewReport, bills: viewBills, debts: viewDebts, cards: viewCards })[sub](m);
   const seg = `<div class="filters">${S.map(([id, n]) => `<button class="fchip ${sub === id ? 'on' : ''}" data-a="tab" data-id="${id}">${n}</button>`).join('')}</div>`;
   return body.replace('</header>', '</header>' + seg + `<div class="filters">${hideChip()}</div>` + (sub === 'report' ? monthCard(m) : ''));
 }
@@ -2051,8 +2057,8 @@ function lockScreen() {
   lockShown = true; admKey = null;
   const l = $('#lock'); l.hidden = false;
   const why = licClockBad() ? 'ساعت گوشی عقب رفته. ساعت رو درست کن یا کد جدید بگیر.' : LIC.until ? 'زمان استفاده‌ات تموم شد. اطلاعاتت محفوظه.' : 'برای شروع، کد فعال‌سازی لازمه.';
-  l.innerHTML = `<div class="gate"><img src="logo.png" alt=""><h2>${why}</h2>
-    <p class="hint">این «کد دستگاه» رو برای فروشنده بفرست:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
+  l.innerHTML = `<div class="gate">${tgBtn('corner')}<img src="logo.png" alt=""><h2>${why}</h2>
+    <p class="hint">این «کد دستگاه» رو برای فروشنده بفرست:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button><p class="hint">روی کد بزن تا کپی بشه</p>
     <textarea id="lickey" rows="3" dir="ltr" placeholder="کد فعال‌سازی رو اینجا پیست کن"></textarea>
     <button class="btn" data-a="licgo">فعال‌سازی</button><button class="lnk adm" data-a="admin">مدیریت</button></div>`;
 }
@@ -2103,7 +2109,14 @@ function admPanel() {
     <div class="line"><button class="btn ghost" data-a="admhere">فعال‌سازی همین گوشی</button><button class="btn ghost" data-a="admowner">این گوشی مال خودمه</button></div>
     <h3>کدهای ساخته‌شده</h3>${list.length ? list.map(x => `<div class="ob"><div class="main"><b>${esc(x.n || 'بی‌نام')}</b><span class="sub"><bdi>${esc(x.d)}</bdi> · ${(licDurs().find(v => v[0] === x.m) || [0, ''])[1]} · ${fmtDay(new Date(x.ts))}</span></div></div>`).join('') : '<p class="hint">هنوز کدی نساختی.</p>'}`);
 }
-async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('کپی شد'); } catch (e) { toast('کپی نشد؛ دستی انتخابش کن'); } }
+async function copyText(t) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {
+    const x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select();
+    try { ok = document.execCommand('copy'); } catch (_) {} x.remove();
+  }
+  toast(ok ? 'کپی شد ✓' : 'کپی نشد؛ دستی انتخابش کن');
+}
 function licCard() {
   if (LIC.owner) return '<div class="card"><h2>پنل مدیریت</h2><button class="btn ghost" data-a="admin">ورود به پنل (ساخت کد برای مشتری)</button></div>';
   return `<div class="card"><h2>اعتبار برنامه</h2><p class="hint">${licLeft()}</p><p class="hint">کد دستگاه:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
@@ -2209,6 +2222,79 @@ document.addEventListener('click', ev => {
   }
 });
 document.body.classList.toggle('hideamt', hideAmt);
+
+/* ---------- پشتیبانی در تلگرام ---------- */
+var SUPPORT_ID = 'm4l7ki';
+const TGICO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4L3 11l6 2 2 6 3-4 5 4 2-15zM9 13l8-6-6 8"/></svg>';
+const tgBtn = cls => SUPPORT_ID ? `<button class="ib sup ${cls || ''}" data-a="support" aria-label="ارتباط با پشتیبان">${TGICO}</button>` : '';
+function supportSheet() {
+  const msg = encodeURIComponent(`سلام، برای فعال‌سازی M4L7KI. کد دستگاه من: ${LIC.id}`);
+  admBox(`<h2>ارتباط با پشتیبان</h2><p class="hint">کد دستگاهت (بزن تا کپی بشه):</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
+    <a class="btn" href="https://t.me/${SUPPORT_ID}?text=${msg}" target="_blank" rel="noopener">پیام به مالک در تلگرام</a>
+    <button class="btn ghost" data-a="copysup">کپی آیدی @${SUPPORT_ID}</button>`);
+}
+/* ---------- کارت‌ها و کیف پول ---------- */
+function viewCards(m) {
+  const l = D.plan.cards || [], sum = l.reduce((a, c) => a + c.bal, 0);
+  return head(m) + `<div class="card hero"><div class="lbl">جمع موجودی کارت‌ها</div><div class="big num">${fmt(sum)}<small>تومان</small></div><button class="btn" data-a="cardnew">＋ کارت یا کیف پول</button></div>
+    <div class="card"><h2>کارت‌ها</h2>${l.length ? l.map(c => `<div class="ob"><div class="main"><b>${esc(c.name)}</b><span class="sub">موجودی رو خودت به‌روز می‌کنی</span></div><div class="side"><b class="num">${fmt(c.bal)}</b><span class="line"><button class="btn ghost sm" data-a="cardedit" data-id="${c.id}">ویرایش</button></span></div></div>`).join('') : '<div class="empty">کارت بانکی، نقد یا کیف پولت رو اضافه کن.</div>'}</div>`;
+}
+function cardSheet(id) {
+  const c = (D.plan.cards || []).find(x => x.id === id);
+  sheet(c ? 'ویرایش کارت' : 'کارت جدید', fld('c-name', 'اسم (مثلاً ملت، نقد)', `value="${esc(c ? c.name : '')}"`) + fld('c-bal', 'موجودی (تومان)', `inputmode="numeric" value="${c ? c.bal : ''}"`) +
+    `<div class="line"><button class="btn" data-a="cardsave" data-id="${c ? c.id : ''}">ذخیره</button>${c ? `<button class="btn danger" data-a="carddel" data-id="${c.id}">حذف</button>` : ''}<button class="btn ghost" data-a="eclose">بستن</button></div>`);
+}
+/* ---------- چک‌لیست‌ها ---------- */
+function listTemplates() { return { 'سفر': ['کارت ملی', 'شارژر', 'دارو', 'لباس', 'بلیط', 'پول نقد'], 'خروج از خونه': ['کلید', 'کیف پول', 'گوشی', 'گاز خاموش', 'چراغ‌ها'], 'خرید خونه': ['نون', 'شیر', 'تخم‌مرغ', 'برنج', 'روغن'], 'امتحان': ['خودکار', 'کارت ورود', 'ماشین‌حساب', 'آب'] }; }
+function listsCard() {
+  const l = D.plan.lists || [];
+  return `<div class="card"><h2>چک‌لیست‌ها</h2><div class="chips">${Object.keys(listTemplates()).map(n => `<button class="fchip" data-a="ltpl" data-id="${n}">＋ ${n}</button>`).join('')}<button class="fchip" data-a="lnew">＋ دلخواه</button></div>
+    ${l.map(x => { const d = x.items.filter(i => i.done).length; return `<details class="chl" ${x.open ? 'open' : ''} data-lid="${x.id}"><summary>${esc(x.title)} <span class="num">${fmt(d)}/${fmt(x.items.length)}</span></summary>${x.items.map((i, n) => `<div class="task ${i.done ? 'done' : ''}"><button class="chk ${i.done ? 'on' : ''}" data-a="ltog" data-id="${x.id}" data-i="${n}" aria-label="انجام شد"></button><span class="note">${esc(i.t)}</span></div>`).join('')}<div class="line"><button class="btn ghost sm" data-a="ladd" data-id="${x.id}">＋ مورد</button><button class="btn ghost sm" data-a="lreset" data-id="${x.id}">از نو</button><button class="btn danger sm" data-a="ldel" data-id="${x.id}">حذف</button></div></details>`; }).join('')}</div>`;
+}
+/* ---------- ماشین من ---------- */
+function carCard() {
+  const c = D.plan.car;
+  if (!c) return '<div class="card"><h2>ماشین من <button class="lnk" data-a="caredit">تنظیم</button></h2><div class="empty">کیلومتر، تعویض روغن و بیمه رو ثبت کن تا حسابش دستت باشه.</div></div>';
+  const oil = c.oil ? c.oil - c.km : null, days = k => k ? daysTo(k) : null, st = (label, v, unit, warn) => v === null ? '' : `<div class="stat ${v <= warn ? 'bad' : ''}"><span class="lbl">${label}</span><b class="num">${v < 0 ? 'گذشته' : fmt(v) + ' ' + unit}</b></div>`;
+  return `<div class="card"><h2>ماشین من <button class="lnk" data-a="caredit">ویرایش</button></h2><p class="hint">کیلومتر فعلی: ${fmt(c.km)}</p><div class="stats">${st('تا تعویض روغن', oil, 'کیلومتر', 500)}${st('تا بیمه', days(c.ins), 'روز', 15)}${st('تا معاینه فنی', days(c.insp), 'روز', 15)}</div></div>`;
+}
+function keyToJal(k) { if (!k) return ''; const j = jal(keyDate(k)); return `${j.y}/${j.m}/${j.d}`; }
+function carSheet() {
+  const c = D.plan.car || {};
+  sheet('ماشین من', fld('r-km', 'کیلومتر فعلی', `inputmode="numeric" value="${c.km || ''}"`) + fld('r-oil', 'کیلومتر تعویض روغن بعدی', `inputmode="numeric" value="${c.oil || ''}"`) + fld('r-ins', 'تاریخ تموم شدن بیمه (مثلاً ۱۴۰۶/۳/۱۵)', `value="${keyToJal(c.ins)}"`) + fld('r-insp', 'تاریخ معاینه فنی', `value="${keyToJal(c.insp)}"`) +
+    '<div class="line"><button class="btn" data-a="carsave">ذخیره</button><button class="btn ghost" data-a="eclose">بستن</button></div>');
+}
+document.addEventListener('toggle', ev => { const id = ev.target.dataset && ev.target.dataset.lid; if (!id) return; const x = (D.plan.lists || []).find(v => v.id === id); if (x && x.open !== ev.target.open) { x.open = ev.target.open; persist(); } }, true);
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id, L = () => (D.plan.lists || []).find(v => v.id === id);
+  const addList = (title, items) => { (D.plan.lists = D.plan.lists || []).unshift({ id: uid(), title, open: true, items: items.map(t => ({ t, done: false })) }); persist(); render(); };
+  if (a === 'support') supportSheet();
+  else if (a === 'copysup') copyText('@' + SUPPORT_ID);
+  else if (a === 'cardnew') cardSheet();
+  else if (a === 'cardedit') cardSheet(id);
+  else if (a === 'cardsave') {
+    const name = $('#c-name').value.trim(), bal = intOf($('#c-bal').value) || 0; if (!name) { toast('اسم کارت رو بنویس'); return; }
+    D.plan.cards = D.plan.cards || []; const c = D.plan.cards.find(x => x.id === id);
+    if (c) Object.assign(c, { name, bal }); else D.plan.cards.push({ id: uid(), name, bal });
+    persist(); closeSheet(); render();
+  }
+  else if (a === 'carddel') twoStep('carddel', b, 'مطمئنی؟', () => { D.plan.cards = D.plan.cards.filter(x => x.id !== id); closeSheet(); persist(); render(); });
+  else if (a === 'ltpl') addList(id, listTemplates()[id]);
+  else if (a === 'lnew') sheet('چک‌لیست جدید', fld('l-title', 'اسم لیست') + '<div class="line"><button class="btn" data-a="lnewok">ساخت</button><button class="btn ghost" data-a="eclose">بستن</button></div>');
+  else if (a === 'lnewok') { const t = $('#l-title').value.trim(); if (t) { closeSheet(); addList(t, []); } }
+  else if (a === 'ladd') sheet('مورد جدید', fld('l-item', 'چی؟') + `<div class="line"><button class="btn" data-a="laddok" data-id="${id}">افزودن</button><button class="btn ghost" data-a="eclose">بستن</button></div>`);
+  else if (a === 'laddok') { const x = L(), t = $('#l-item').value.trim(); if (x && t) { x.items.push({ t, done: false }); x.open = true; persist(); closeSheet(); render(); } }
+  else if (a === 'ltog') { const x = L(); if (x) { const i = x.items[+b.dataset.i]; i.done = !i.done; persist(); render(); if (i.done && x.items.every(v => v.done)) burst(); } }
+  else if (a === 'lreset') { const x = L(); if (x) { x.items.forEach(i => { i.done = false; }); persist(); render(); } }
+  else if (a === 'ldel') twoStep('ldel' + id, b, 'حذف؟', () => { D.plan.lists = D.plan.lists.filter(v => v.id !== id); persist(); render(); });
+  else if (a === 'caredit') carSheet();
+  else if (a === 'carsave') {
+    const km = intOf($('#r-km').value) || 0, oil = intOf($('#r-oil').value) || 0, it = $('#r-ins').value.trim(), pt = $('#r-insp').value.trim(), ins = it ? jalToKey(it) : '', insp = pt ? jalToKey(pt) : '';
+    if ((it && !ins) || (pt && !insp)) { toast('تاریخ رو مثل ۱۴۰۶/۳/۱۵ بنویس (تاریخ آینده)'); return; }
+    D.plan.car = { km, oil, ins, insp }; persist(); closeSheet(); render();
+  }
+});
 
 /* ---------- splash ---------- */
 function splash() {
