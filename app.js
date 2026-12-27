@@ -626,6 +626,20 @@ function viewReport(m) {
   h += `<div class="card"><h2>خلاصهٔ کل</h2><div class="stats"><div class="stat"><span class="lbl">تعداد ثبت</span><b class="num">${fmt(D.entries.length)}</b></div><div class="stat"><span class="lbl">میانگین خرج روزانه</span><b class="num">${fmt(days ? tot / days : 0)}</b></div><div class="stat"><span class="lbl">کل خرج</span><b class="num">${fmt(tot)}</b></div></div></div>`;
   return h;
 }
+/* وقتی وصل شد، توکن و آیدی هیچ‌جای صفحه نشون داده نمی‌شن */
+function tgCard() {
+  const t = D.settings.tg, head = '<div class="card"><h2>سینک خودکار با تلگرام</h2>';
+  const off = '<button class="btn danger sm" data-a="tgoff">قطع اتصال</button>';
+  if (t.token && t.chat) return head + `<p class="hint">🔒 وصل و قفل شده. توکن و آیدی گروه نشون داده نمی‌شن.</p>
+    <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${t.on ? 'checked' : ''} data-a="tgtoggle"></div>
+    <div class="line"><button class="btn ghost sm" data-a="tgtest">تست ارسال</button>${off}</div></div>`;
+  if (t.token) return head + `<p class="hint">رمز درست بود 🔒 حالا گروه رو پیدا کن.</p><div class="line"><button class="btn" data-a="tgfind">پیدا کردن گروه</button>${off}</div></div>`;
+  return head + `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" type="password" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>
+    <details><summary class="hint">ورود دستی توکن</summary>
+    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
+    <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
+    <button class="btn ghost sm" data-a="tgsave">ذخیره</button></details></div>`;
+}
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
   return head(m) + `
@@ -643,14 +657,7 @@ function viewSettings(m) {
   <div class="card"><h2>ویجت‌های داشبورد</h2>${widgetList().map(([id, on], i, arr) => `<div class="sw"><label><input type="checkbox" ${on ? 'checked' : ''} data-a="wtog" data-id="${id}"> ${WIDGETS[id]}</label><span class="line" style="gap:6px"><button class="ib" style="width:34px;height:34px" data-a="wup" data-id="${id}" ${i === 0 ? 'disabled' : ''} aria-label="بالا">↑</button><button class="ib" style="width:34px;height:34px" data-a="wdn" data-id="${id}" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="پایین">↓</button></span></div>`).join('')}<p class="hint">ویجت‌ها داخل برنامه‌ان. ویجت روی صفحهٔ اصلی گوشی فقط با برنامهٔ اندرویدی واقعی ممکنه.</p></div>
   <div class="card"><h2>جستجو</h2><button class="btn ghost" data-a="search">جستجو در خرج‌ها، کارها، قسط‌ها و…</button></div>
   <div class="card"><h2>اعلان‌ها</h2>${!notifSupported() ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && canNotify() ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
-  <div class="card"><h2>سینک خودکار با تلگرام (بین گوشی‌های خودت)</h2>
-    ${s.tg.token && s.tg.chat ? '' : `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>`}
-    ${s.tg.token && !s.tg.chat ? '<button class="btn ghost" data-a="tgfind">پیدا کردن گروه</button>' : ''}
-    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" value="${esc(s.tg.token||'')}" placeholder="از BotFather"></div>
-    <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" value="${esc(s.tg.chat||'')}" placeholder="مثلاً -1001234567890"></div>
-    <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${s.tg.on ? 'checked' : ''} data-a="tgtoggle"></div>
-    <div class="line"><button class="btn" data-a="tgsave">ذخیره</button><button class="btn ghost sm" data-a="tgtest">تست ارسال</button></div>
-    <p class="hint">${s.tg.on ? 'فعاله: هر ثبت تازه (وقتی گوشی به اینترنت وصل باشه) خودکار به اون چت می‌ره.' : 'خاموشه.'} توکن فقط روی همین گوشی ذخیره می‌شه.</p></div>
+  ${tgCard()}
   <div class="card"><h2>شهر برای هواشناسی</h2>
     <p class="hint">شهر فعلی: ${esc((s.city || DEF.city).name)}</p>
     <div class="line"><input id="citysearch" placeholder="اسم شهر، مثلاً تهران" style="flex:2"><button class="btn ghost sm" data-a="citysearch">جستجو</button></div>
@@ -750,7 +757,7 @@ document.addEventListener('click', ev => {
   else if (a === 'vr') { s.voiceReply = b.checked; persist(); }
 
 
-  else if (a === 'exjson') download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify(D, null, 1));
+  else if (a === 'exjson') download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify({ ...D, settings: { ...D.settings, tg: { token: '', chat: '', on: false } } }, null, 1));
   else if (a === 'excsv') {
     const rows = [['تاریخ', 'ساعت', 'نوع', 'دسته', 'مبلغ', 'توضیح']].concat([...D.entries].sort((x, y) => x.ts - y.ts).map(e => {
       const d = new Date(e.ts), j = jal(d);
@@ -773,7 +780,7 @@ function restoreData(r) {
     D.entries = D.entries.slice(-10000);
     D.entries.sort((a, b) => a.ts - b.ts);
     if (r.plan) D.plan = cleanPlan(r.plan);
-    if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) D.settings = cleanSettings(r.settings);
+    if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) { const keep = D.settings.tg; D.settings = cleanSettings(r.settings); if (!D.settings.tg.token) D.settings.tg = keep; }
     csCache.clear(); migrateDebts(); persist(); render(); toast('بازیابی شد');
   } catch (e) { toast('فایل پشتیبان معتبر نیست'); }
 }
@@ -1530,7 +1537,8 @@ document.addEventListener('click', ev => {
   else if (b.dataset.a === 'notifoff') { (D.settings.notif = D.settings.notif || {}).on = false; persist(); syncNative(); render(); }
   else if (b.dataset.a === 'tgsave') {
     const t = $('#tgtoken').value.trim(), c = $('#tgchat').value.trim();
-    D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: D.settings.tg.on }; persist(); toast('ذخیره شد');
+    if (!t || !c) { toast('توکن و آیدی هر دو لازمه'); return; }
+    D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: true }; persist(); render(); toast('ذخیره و قفل شد');
   }
   else if (b.dataset.a === 'tgtoggle') { D.settings.tg.on = b.checked; persist(); render(); if (b.checked) tgFlush(); }
   else if (b.dataset.a === 'tgtest') {
@@ -1996,6 +2004,7 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'tgunlock') tgUnlock();
   else if (b.dataset.a === 'tgfind') tgFindChat();
+  else if (b.dataset.a === 'tgoff') twoStep('tgoff', b, 'مطمئنی؟', () => { D.settings.tg = { token: '', chat: '', on: false }; tgQueueSet([]); persist(); render(); toast('قطع شد'); });
   else if (b.dataset.a === 'tgpick') tgUseChat(b.dataset.id);
 });
 
