@@ -634,20 +634,24 @@ function tgCard() {
     <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${t.on ? 'checked' : ''} data-a="tgtoggle"></div>
     <div class="line"><button class="btn ghost sm" data-a="tgtest">تست ارسال</button>${off}</div></div>`;
   if (t.token) return head + `<p class="hint">توکن ذخیره شد 🔒 حالا گروه رو پیدا کن.</p><div class="line"><button class="btn" data-a="tgfind">پیدا کردن گروه</button>${off}</div></div>`;
-  return head + `<div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
+  const manual = `<div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
     <div class="field"><label for="tgchat">آیدی عددی گروه (خالی بذاری، خودش پیدا می‌کنه)</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
-    <button class="btn" data-a="tgsave">ذخیره و اتصال</button></div>`;
+    <button class="btn ghost" data-a="tgsave">ذخیره و اتصال</button>`;
+  if (!LIC.owner) return head + manual + '</div>';
+  return head + `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" type="password" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>
+    <details><summary class="hint">ورود دستی توکن</summary>${manual}</details></div>`;
 }
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
   return head(m) + `
-  ${licCard()}
+  
   <div class="card"><h2>عکس پروفایل</h2><div class="line"><img class="av big" src="${avatar()}" alt=""><button class="btn ghost sm" data-a="avpick">انتخاب عکس</button>${s.avatar ? '<button class="btn danger sm" data-a="avreset">برگرداندن عکس اصلی</button>' : ''}</div><input id="avf" type="file" accept="image/*" hidden></div>
   <div class="card"><h2>واریزی و چرخهٔ ماهانه</h2>
     <div class="field"><label for="nm">اسمی که باهات صدا بزنم</label><input id="nm" value="${esc(s.name || '')}"></div>
     <div class="field"><label for="inc">مبلغ واریزی ماهانه (تومان)</label><input id="inc" inputmode="numeric" value="${s.income.toLocaleString('en-US')}"></div>
     <div class="field"><label for="pay">روز واریز در ماه شمسی (۱ تا ۲۸)</label><input id="pay" inputmode="numeric" value="${s.payday}"></div>
     <button class="btn" data-a="savecfg">ذخیرهٔ مبلغ و روز</button></div>
+  ${licCard()}
   <div class="card"><h2>سهم هر دسته از واریزی (٪)</h2>
     <div class="pcts">${CATS.map(c => `<label for="p-${c.id}">${c.name}</label><input id="p-${c.id}" data-pct="${c.id}" inputmode="numeric" value="${pct(c.id)}">`).join('')}</div>
     <p class="hint num">مجموع دسته‌ها ${fmt(total)}٪ ${total > 100 ? '(بیشتر از ۱۰۰ نمی‌شه)' : `· پس‌انداز اضطراری ${fmt(100 - total)}٪ (باقی‌مانده)`}</p>
@@ -728,7 +732,7 @@ const intOf = s => parseInt(norm(String(s)).replace(/\D/g, ''), 10);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, s = D.settings;
-  if (a === 'tab') { if (['home', 'ledger', 'report', 'bills', 'debts'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
+  if (a === 'tab') { const order = ['dash', 'plan', 'money', 'market', 'set']; if (order.includes(id)) document.body.dataset.dir = order.indexOf(id) >= order.indexOf(UI.tab) ? 'next' : 'prev'; if (['home', 'ledger', 'report', 'bills', 'debts'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
   else if (a === 'filter') { UI.f = id; UI.tab = 'money'; UI.sub = 'ledger'; UI.enter = true; render(); }
   else if (a === 'salary') saveEntry({ id: uid(), ts: Date.now(), type: 'in', amt: s.income, cat: 'in', note: 'واریزی ماهانه', salary: true });
   else if (a === 'cat' && UI.pending) { const p = UI.pending; UI.pending = null; renderPending(); saveEntry({ id: uid(), ts: p.ts, type: 'out', amt: p.amt, cat: id, note: p.note }); }
@@ -864,6 +868,7 @@ function viewPlan(m) {
   const mood = D.plan.mood[dk];
   let h = head(m);
   if (isToday) h += heroToday(m, tasks);
+  h += calCard();
   h += `<div class="card ${isToday ? '' : 'hero'}"><div class="line" style="justify-content:space-between"><button class="ib" data-a="pday" data-id="1" aria-label="روز بعد">›</button><div style="text-align:center"><div class="lbl">${isToday ? 'امروز' : 'روز انتخاب‌شده'}</div><b style="font-size:19px">${fmtFull(dobj)}</b></div><button class="ib" data-a="pday" data-id="-1" aria-label="روز قبل">‹</button></div>
     <div><div class="meter"><i style="width:${r * 100}%"></i></div><div class="meta" style="margin-top:6px"><span class="num">${fmt(done)} از ${fmt(tasks.length)} کار انجام شد</span>${!isToday ? '<button class="lnk" data-a="pday" data-id="0" style="background:none;border:0;color:var(--gold)">برو به امروز</button>' : ''}</div></div></div>`;
   if (over.length) h += `<div class="banner bad"><span><b class="num">${fmt(over.length)}</b> کار از روزهای قبل مونده</span><button class="btn sm" data-a="movover">انتقال به امروز</button></div>`;
@@ -1551,12 +1556,12 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', shop: 'لیست خرید', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز', quick: 'ثبت سریع', due: 'سررسیدها', goals: 'هدف پس‌انداز', count: 'روزشمار' };
-const WDEF = [['today', 1], ['quick', 1], ['due', 1], ['goals', 1], ['count', 1], ['shop', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', shop: 'لیست خرید', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز', quick: 'ثبت سریع', due: 'سررسیدها', goals: 'هدف پس‌انداز', count: 'روزشمار', night: 'مرور شبانه' };
+const WDEF = [['today', 1], ['quick', 1], ['due', 1], ['goals', 1], ['count', 1], ['night', 1], ['shop', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
-  known.forEach(k => { if (!out.some(x => x[0] === k)) { if (['quick', 'due', 'goals', 'count'].includes(k)) out.splice(Math.min(1, out.length), 0, [k, 1]); else out.push([k, 0]); } });
+  known.forEach(k => { if (!out.some(x => x[0] === k)) { if (['quick', 'due', 'goals', 'count', 'night'].includes(k)) out.splice(Math.min(1, out.length), 0, [k, 1]); else out.push([k, 0]); } });
   return out;
 }
 function widgetMoney(m) {
@@ -1588,15 +1593,15 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount };
-  const on = widgetList().filter(x => x[1]);
+  const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount, night: widgetNight };
+  const on = widgetList().filter(x => x[1] && (x[0] !== 'night' || new Date().getHours() >= 19 || new Date().getHours() < 3));
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
 function viewMoney(m) {
   const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
   const body = ({ home: viewHome, ledger: viewLedger, report: viewReport, bills: viewBills, debts: viewDebts })[sub](m);
   const seg = `<div class="filters">${S.map(([id, n]) => `<button class="fchip ${sub === id ? 'on' : ''}" data-a="tab" data-id="${id}">${n}</button>`).join('')}</div>`;
-  return body.replace('</header>', '</header>' + seg);
+  return body.replace('</header>', '</header>' + seg + `<div class="filters">${hideChip()}</div>` + (sub === 'report' ? monthCard(m) : ''));
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
@@ -1967,6 +1972,15 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => { if (ev.target.id === 'gq') $('#gres').innerHTML = searchAll(ev.target.value); });
 
 /* ---------- اتصال تلگرام ---------- */
+function tgVault() { return {"salt":"6paJAr2oYcAF3o1w20Xogg==","iv":"52Iyyoy7mIg/RhWn","data":"n0JmvRxAIzc/VDqIhx3j0K1T+4HOVi9CmYY21wYEnnfEKOhgf3kfA+rVgiv6iqCKWL/AVm9LVkqECKNz5Bc70y2GJxJxEg=="}; }
+async function tgUnlock() {
+  const pass = ($('#tgpass').value || '').trim().toLowerCase();
+  if (!pass) { toast('رمز رو وارد کن'); return; }
+  let token;
+  try { token = (await decryptBackup(tgVault(), pass)).t; } catch (e) { toast('رمز اشتباهه'); return; }
+  D.settings.tg.token = token; persist(); render();
+  tgFindChat();
+}
 async function tgApi(token, method) {
   const send = window.CapacitorWebFetch || window.fetch.bind(window);
   const r = await send('https://api.telegram.org/bot' + token + '/' + method, { cache: 'no-store', credentials: 'omit' });
@@ -1992,7 +2006,8 @@ async function tgFindChat() {
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
-  if (b.dataset.a === 'tgfind') tgFindChat();
+  if (b.dataset.a === 'tgunlock') tgUnlock();
+  else if (b.dataset.a === 'tgfind') tgFindChat();
   else if (b.dataset.a === 'tgoff') twoStep('tgoff', b, 'مطمئنی؟', () => { D.settings.tg = { token: '', chat: '', on: false }; tgQueueSet([]); persist(); render(); toast('قطع شد'); });
   else if (b.dataset.a === 'tgpick') tgUseChat(b.dataset.id);
 });
@@ -2118,6 +2133,82 @@ document.addEventListener('click', async ev => {
   else if (a === 'admhere' && admKey) { const min = +$('#a-here').value; admKey = null; if (!lockShown) closeSheet(); LIC.owner = false; LIC.until = 0; licApply(min); }
   else if (a === 'admowner' && admKey) { admKey = null; if (!lockShown) closeSheet(); LIC.owner = true; licSave(); licCheck(); render(); toast('این گوشی مالک شد'); }
 });
+
+/* ---------- آپدیت ۶: تقویم ماهانه، مخفی کردن مبلغ، مرور شبانه، گزارش ماه ---------- */
+var calOff = 0, hideAmt = false;
+try { hideAmt = localStorage.getItem('m4l7ki.hide') === '1'; } catch (e) {}
+function calMonthStart(off) {
+  const t = noon(new Date());
+  let d = new Date(t.getTime() - (jal(t).d - 1) * DAY);
+  for (let i = 0; i < Math.abs(off); i++) {
+    if (off > 0) { d = new Date(d.getTime() + 32 * DAY); d = new Date(d.getTime() - (jal(d).d - 1) * DAY); }
+    else { d = new Date(d.getTime() - DAY); d = new Date(d.getTime() - (jal(d).d - 1) * DAY); }
+  }
+  return noon(d);
+}
+function dayItems(d) {
+  const k = dkey(d), j = jal(d), last = jal(new Date(d.getTime() + DAY)).m !== j.m, today = noon(new Date());
+  return {
+    k,
+    tasks: D.plan.tasks.filter(t => t.date === k),
+    events: (D.plan.events || []).filter(e => e.date === k),
+    bills: (D.plan.bills || []).filter(b => billActive(b) && d >= today && b.lastPaid !== ymKey(j) && (b.day === j.d || (last && b.day > j.d))),
+    spent: D.entries.filter(e => e.type === 'out' && dkey(e.ts) === k).reduce((a, e) => a + e.amt, 0)
+  };
+}
+function calCard() {
+  const start = calMonthStart(calOff), m = jal(start).m, pad = (start.getDay() + 1) % 7, sel = UI.pday || todayKey();
+  let cells = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].map(x => `<i class="wd">${x}</i>`).join('') + '<i></i>'.repeat(pad);
+  for (let i = 0, d = start; i < 31 && jal(d).m === m; i++, d = new Date(d.getTime() + DAY)) {
+    const x = dayItems(d), open = x.tasks.some(t => !t.done);
+    cells += `<button class="cd ${x.k === todayKey() ? 'now' : ''} ${x.k === sel ? 'sel' : ''} ${d.getDay() === 5 ? 'fri' : ''}" style="--i:${i}" data-a="calday" data-id="${x.k}"><span class="num">${faDig(jal(d).d)}</span><u>${open ? '<s class="t"></s>' : ''}${x.bills.length ? '<s class="b"></s>' : ''}${x.events.length ? '<s class="e"></s>' : ''}${x.spent ? '<s class="m"></s>' : ''}</u></button>`;
+  }
+  const s = dayItems(keyDate(sel)), name = start.toLocaleDateString('fa-IR-u-ca-persian', { month: 'long', year: 'numeric' });
+  const rows = [...s.events.map(e => '🎉 ' + e.title), ...s.bills.map(b => `سررسید ${b.title}: ${fmt(b.amt)}`), ...(s.spent ? [`خرج این روز: ${fmt(s.spent)} تومان`] : []), ...(s.tasks.length ? [`${fmt(s.tasks.length)} کار (${fmt(s.tasks.filter(t => t.done).length)} انجام شده)`] : [])];
+  return `<div class="card"><div class="line" style="justify-content:space-between"><button class="ib" data-a="calnav" data-id="-1" aria-label="ماه قبل">›</button><h2 style="margin:0">${name}</h2><button class="ib" data-a="calnav" data-id="1" aria-label="ماه بعد">‹</button></div>
+    <div class="cal">${cells}</div><div class="calkey"><span><s class="t"></s>کار</span><span><s class="b"></s>سررسید</span><span><s class="e"></s>مناسبت</span><span><s class="m"></s>خرج</span></div>
+    ${rows.length ? `<div class="calsum">${rows.map(r => `<div>${esc(r)}</div>`).join('')}</div>` : ''}</div>`;
+}
+/* مرور شبانه */
+function widgetNight() {
+  const k = todayKey(), t = D.plan.tasks.filter(x => x.date === k), done = t.filter(x => x.done).length, left = t.length - done;
+  const spent = D.entries.filter(e => e.type === 'out' && dkey(e.ts) === k).reduce((a, e) => a + e.amt, 0);
+  const hb = D.plan.habits, dh = hb.filter(h => h.days[k]).length;
+  const msg = t.length && !left ? 'همهٔ کارهای امروز انجام شد 👏' : left ? `${fmt(left)} کار مونده.` : 'امروز کاری ثبت نکردی.';
+  return `<div class="card night"><h2>مرور شبانه</h2><div class="stats"><div class="stat"><span class="lbl">کارها</span><b class="num">${fmt(done)} از ${fmt(t.length)}</b></div><div class="stat"><span class="lbl">عادت‌ها</span><b class="num">${fmt(dh)} از ${fmt(hb.length)}</b></div><div class="stat"><span class="lbl">خرج امروز</span><b class="num money">${fmt(spent)}</b></div></div>
+    <p class="hint">${msg}</p>${left ? '<button class="btn ghost sm" data-a="tomorrow">کارهای مونده بره فردا</button>' : ''}
+    <div class="chips">${MOODS.map((n, i) => `<button class="fchip ${D.plan.mood[k] === i + 1 ? 'on' : ''}" data-a="nmood" data-id="${i + 1}">${n}</button>`).join('')}</div></div>`;
+}
+/* گزارش این ماه و پیش‌بینی ماه بعد */
+function monthCard(m) {
+  const start = m.c.start.getTime(), prevStart = cycleStartFor(start - DAY);
+  const sum = (a, b) => D.entries.filter(e => e.type === 'out' && e.ts >= a && e.ts < b).reduce((s, e) => s + e.amt, 0);
+  const cur = sum(start, Infinity), prev = sum(+prevStart, start);
+  const bills = (D.plan.bills || []).filter(billActive), fixed = bills.reduce((a, b) => a + b.amt, 0), names = new Set(bills.map(b => b.title));
+  const recent = D.entries.filter(e => e.type === 'out' && e.ts >= Date.now() - 30 * DAY && !names.has(e.note));
+  const span = recent.length ? Math.max(7, Math.ceil((Date.now() - Math.min(...recent.map(e => e.ts))) / DAY)) : 30;
+  const next = fixed + recent.reduce((a, e) => a + e.amt, 0) / span * 30;
+  const top = Object.entries(m.byCat).sort((a, b) => b[1] - a[1])[0];
+  const diff = prev ? Math.round((cur - prev) / prev * 100) : null;
+  return `<div class="card hero"><h2>این ماه و ماه بعد</h2><div class="stats"><div class="stat"><span class="lbl">خرج این ماه</span><b class="num money">${fmt(cur)}</b></div><div class="stat"><span class="lbl">ماه قبل</span><b class="num money">${fmt(prev)}</b></div><div class="stat"><span class="lbl">پیش‌بینی ماه بعد</span><b class="num money">${fmt(Math.round(next / 1000) * 1000)}</b></div></div>
+    <div class="insight ${diff > 0 ? 'bad' : ''}">${diff === null ? 'از ماه قبل داده‌ای نیست.' : diff > 0 ? `تا الان ${fmt(diff)}٪ بیشتر از کل ماه قبل خرج کردی.` : `تا الان ${fmt(-diff)}٪ کمتر از کل ماه قبله.`}${top ? ` بیشترین: ${catName(top[0])}.` : ''}</div>
+    <p class="hint">پیش‌بینی = قسط و قبض‌ها + میانگین خرج ۳۰ روز اخیر؛ تقریبیه.</p></div>`;
+}
+const hideChip = () => `<button class="fchip ${hideAmt ? 'on' : ''}" data-a="hideamt">${hideAmt ? 'نمایش مبلغ‌ها' : 'مخفی کردن مبلغ‌ها'}</button>`;
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === 'calnav') { calOff += +id; render(); }
+  else if (a === 'calday') { UI.pday = id === todayKey() ? null : id; render(); }
+  else if (a === 'hideamt') { hideAmt = !hideAmt; try { localStorage.setItem('m4l7ki.hide', hideAmt ? '1' : '0'); } catch (e) {} document.body.classList.toggle('hideamt', hideAmt); render(); }
+  else if (a === 'nmood') { D.plan.mood[todayKey()] = +id; persist(); render(); }
+  else if (a === 'tomorrow') {
+    const t = new Date(); t.setDate(t.getDate() + 1); const k = dkey(t);
+    const moved = D.plan.tasks.filter(x => x.date === todayKey() && !x.done); moved.forEach(x => { x.date = k; }); persist(); render();
+    toast('رفت برای فردا', () => { moved.forEach(x => { x.date = todayKey(); }); persist(); render(); });
+  }
+});
+document.body.classList.toggle('hideamt', hideAmt);
 
 /* ---------- splash ---------- */
 function splash() {
