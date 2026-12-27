@@ -71,3 +71,20 @@ function parseEntry(text){
   const salary=toks.some(t=>SALARY_TOK.has(t));
   return {amt:parseAmount(text),type:income?'in':'out',cat:income?'in':detectCat(text),salary};
 }
+
+/* چند ثبت در یک جمله: «۸۰ هزار شام و ۵۰ هزار تاکسی» */
+function splitAnd(text){
+  const t=text.trim().split(/\s+/);
+  const isNum=w=>{const n=norm(w||'');return n.split(' ').every(x=>numVal(x)!==null||MUL[x]||x==='نیم')};
+  for(let i=1;i<t.length-1;i++){
+    if(t[i]!=='و'||(isNum(t[i-1])&&isNum(t[i+1])))continue;
+    const a=t.slice(0,i).join(' '),b=t.slice(i+1).join(' ');
+    if(parseAmount(a)&&parseAmount(b))return [a,...splitAnd(b)];
+  }
+  return [text.trim()];
+}
+function splitEntries(text){
+  const hard=String(text).split(/\n|؛|;|،|,(?![0-9۰-۹]{3})|\s+(?:بعدش|همچنین)\s+/).map(x=>x.trim()).filter(Boolean);
+  if(!hard.length||!hard.every(x=>parseAmount(x)))return splitAnd(text);
+  return hard.flatMap(splitAnd);
+}

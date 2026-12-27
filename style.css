@@ -305,3 +305,28 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--gold)!im
 @keyframes sweep{0%,100%{width:36px;opacity:.55}50%{width:64px;opacity:1}}
 .newslist{list-style:none;margin:0;padding:0}
 @media (prefers-reduced-motion:reduce){.wt-ico,.sub-h::after{animation:none!important}}
+
+/* آپدیت ۲ */
+.ob{display:flex;gap:10px;align-items:center;background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;animation:rise .45s backwards}
+.ob .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ob .sub{font-size:11px;color:var(--mut)}
+.ob .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.ob .side .line{flex-wrap:nowrap;gap:5px}
+.ob.late{border-color:var(--bad);animation:rise .45s backwards,lateglow 2s ease-in-out .5s infinite}
+.ob.soon{border-color:var(--warn)}
+.ob.owed .side>b{color:var(--good)}.ob.owe .side>b{color:var(--bad)}
+.ob:nth-of-type(2){animation-delay:.07s}.ob:nth-of-type(3){animation-delay:.14s}.ob:nth-of-type(4){animation-delay:.21s}
+@keyframes lateglow{50%{box-shadow:0 0 16px rgba(229,100,90,.4)}}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chip.qk{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:14px;padding:9px;animation:popcard .45s cubic-bezier(.2,1.4,.4,1) backwards}
+.chip.qk:nth-child(2){animation-delay:.05s}.chip.qk:nth-child(3){animation-delay:.1s}.chip.qk:nth-child(4){animation-delay:.15s}.chip.qk:nth-child(5){animation-delay:.2s}.chip.qk:nth-child(6){animation-delay:.25s}
+.chip.qk b{color:var(--gold2)}
+@keyframes popcard{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
+.btn:active,.chip:active,.fchip:active,.ib:active,.item:active,.stat:active{transform:scale(.95)!important}
+#tabs button svg{transition:transform .35s cubic-bezier(.2,1.8,.4,1)}
+#tabs button.on svg{transform:translateY(-3px) scale(1.18);filter:drop-shadow(0 0 6px rgba(240,210,122,.6))}
+.meter i{transition:width .6s cubic-bezier(.2,.9,.2,1)}
+.burst{position:fixed;left:50%;top:55%;z-index:60;pointer-events:none}
+.burst i{position:absolute;width:7px;height:11px;border-radius:2px;background:linear-gradient(var(--gold2),var(--gold));animation:burst .95s cubic-bezier(.15,.7,.3,1) forwards}
+@keyframes burst{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+@media (prefers-reduced-motion:reduce){.ob,.ob.late,.chip.qk{animation:none!important}}
