@@ -34,7 +34,12 @@ function cleanPlan(r) {
     text: String(x.text || x.title || '').slice(0,200),
     amt: Math.max(0, Number(x.amt) || 0),
     ...(x.kind === 'debt' && (x.dir === 'owed' || x.dir === 'owe') ? { dir: x.dir } : {})
-  })).filter(x => x.ts > 0 && x.text) : [], review: src.review && typeof src.review === 'object' ? { ts:Number(src.review.ts)||0, text:String(src.review.text||'').slice(0,3000) } : null };
+  })).filter(x => x.ts > 0 && x.text) : [], review: src.review && typeof src.review === 'object' ? { ts:Number(src.review.ts)||0, text:String(src.review.text||'').slice(0,3000) } : null,
+    bills: (Array.isArray(src.bills) ? src.bills : []).slice(-300).filter(x => x && +x.amt > 0 && +x.day >= 1 && +x.day <= 31).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), amt: +x.amt, day: Math.floor(+x.day), total: Math.max(0, Math.floor(+x.total) || 0), paidCount: Math.max(0, Math.floor(+x.paidCount) || 0), lastPaid: String(x.lastPaid || '').slice(0,10) })),
+    debts: (Array.isArray(src.debts) ? src.debts : []).slice(-2000).filter(x => x && +x.amt > 0 && (x.dir === 'owe' || x.dir === 'owed')).map(x => ({ id: String(x.id || uid()).slice(0,80), who: String(x.who || '').slice(0,60), amt: +x.amt, paid: Math.max(0, +x.paid || 0), dir: x.dir, ts: +x.ts || Date.now() })),
+    debtsMigrated: !!src.debtsMigrated,
+    goals: (Array.isArray(src.goals) ? src.goals : []).slice(-100).filter(x => x && +x.target > 0).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), target: +x.target, saved: Math.max(0, +x.saved || 0) })),
+    events: (Array.isArray(src.events) ? src.events : []).slice(-200).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ id: String(x.id || uid()).slice(0,80), title: String(x.title || '').slice(0,120), date: x.date })) };
 }
 function todayKeySafe() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 const mergePlan = cleanPlan;
@@ -422,6 +427,7 @@ function saveEntry(e, fromVoice) {
 }
 function submit(text, fromVoice) {
   text = (text || '').trim(); if (!text) return;
+  if (multiSubmit(text, fromVoice)) return;
   const dbt = debtFromText(text);
   if (dbt) { addDebt(dbt, fromVoice); return; }
   const shp = shopFromText(text);
@@ -530,7 +536,7 @@ function renderTabs() {
 const meterCls = r => r >= 1 ? 'bad' : r >= .85 ? 'warn' : '';
 const avatar = () => D.settings.avatar || 'avatar.jpg';
 function head(m) {
-  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}</div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
+  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}<button class="ib srch" data-a="search" aria-label="جستجو">🔎</button></div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
 }
 function itemHtml(e) {
   const d = new Date(e.ts);
@@ -651,6 +657,7 @@ function viewSettings(m) {
     <div class="sw"><label for="vr">جواب صوتی بعد از ثبت (اگه گوشی صدای فارسی داشته باشه)</label><input id="vr" type="checkbox" ${s.voiceReply ? 'checked' : ''} data-a="vr"></div></div>
   <div class="card"><h2>پشتیبان و انتقال</h2>
     <div class="line"><button class="btn ghost sm" data-a="exjson">پشتیبان (JSON)</button><button class="btn ghost sm" data-a="excsv">خروجی اکسل (CSV)</button><button class="btn ghost sm" data-a="imp">بازیابی از فایل</button></div>
+    <div class="line"><button class="btn sm" data-a="encsave">🔐 پشتیبان رمزدار</button><button class="btn ghost sm" data-a="enctg">ارسال رمزدار به تلگرام</button></div>
     <input id="file" type="file" accept=".json,application/json,application/octet-stream,text/plain" hidden>
     <p class="hint">اطلاعات فعلاً فقط در همین مرورگر ذخیره می‌شود و بین دستگاه‌ها همگام نیست؛ مرتب پشتیبان بگیر.</p></div>
   <div class="card"><h2>نصب و بازنشانی</h2>
@@ -712,7 +719,7 @@ const intOf = s => parseInt(norm(String(s)).replace(/\D/g, ''), 10);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, s = D.settings;
-  if (a === 'tab') { if (['home', 'ledger', 'report'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
+  if (a === 'tab') { if (['home', 'ledger', 'report', 'bills', 'debts'].includes(id)) { UI.tab = 'money'; UI.sub = id; } else UI.tab = id; UI.enter = true; window.scrollTo(0, 0); render(); if (UI.tab === 'market' || UI.tab === 'dash') refreshMarkets(); }
   else if (a === 'filter') { UI.f = id; UI.tab = 'money'; UI.sub = 'ledger'; UI.enter = true; render(); }
   else if (a === 'salary') saveEntry({ id: uid(), ts: Date.now(), type: 'in', amt: s.income, cat: 'in', note: 'واریزی ماهانه', salary: true });
   else if (a === 'cat' && UI.pending) { const p = UI.pending; UI.pending = null; renderPending(); saveEntry({ id: uid(), ts: p.ts, type: 'out', amt: p.amt, cat: id, note: p.note }); }
@@ -754,6 +761,19 @@ document.addEventListener('click', ev => {
   else if (a === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
   else if (a === 'reset') twoStep('reset', b, 'مطمئنی؟ دوباره بزن', () => { D.entries = []; D.plan = clonePlan(); D.settings = JSON.parse(JSON.stringify(DEF)); csCache.clear(); persist(); render(); toast('همه‌چیز پاک شد'); });
 });
+function restoreData(r) {
+  try {
+    if (!r || !Array.isArray(r.entries)) throw 0;
+    const ok = r.entries.filter(e => e && e.id && Number.isFinite(+e.ts) && +e.ts > 0 && +e.ts < 4102444800000 && Number.isFinite(+e.amt) && +e.amt > 0 && +e.amt <= 1e15 && (e.type === 'in' || e.type === 'out')).slice(0, 10000);
+    const have = new Set(D.entries.map(e => e.id));
+    ok.forEach(e => { const id = String(e.id).slice(0,80); if (!have.has(id)) D.entries.push({ id, ts: +e.ts, type: e.type, amt: +e.amt, cat: CATS.some(c => c.id === e.cat) || e.cat === 'in' ? e.cat : 'other', note: String(e.note || '').slice(0,500), ...(e.salary ? { salary: true } : {}) }); });
+    D.entries = D.entries.slice(-10000);
+    D.entries.sort((a, b) => a.ts - b.ts);
+    if (r.plan) D.plan = cleanPlan(r.plan);
+    if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) D.settings = cleanSettings(r.settings);
+    csCache.clear(); migrateDebts(); persist(); render(); toast('بازیابی شد');
+  } catch (e) { toast('فایل پشتیبان معتبر نیست'); }
+}
 document.addEventListener('change', ev => {
   if (ev.target.id === 'avf') {
     const f = ev.target.files[0]; if (!f) return;
@@ -775,15 +795,8 @@ document.addEventListener('change', ev => {
   rd.onload = () => {
     try {
       const r = JSON.parse(rd.result);
-      if (!r || !Array.isArray(r.entries)) throw 0;
-      const ok = r.entries.filter(e => e && e.id && Number.isFinite(+e.ts) && +e.ts > 0 && +e.ts < 4102444800000 && Number.isFinite(+e.amt) && +e.amt > 0 && +e.amt <= 1e15 && (e.type === 'in' || e.type === 'out')).slice(0, 10000);
-      const have = new Set(D.entries.map(e => e.id));
-      ok.forEach(e => { const id = String(e.id).slice(0,80); if (!have.has(id)) D.entries.push({ id, ts: +e.ts, type: e.type, amt: +e.amt, cat: CATS.some(c => c.id === e.cat) || e.cat === 'in' ? e.cat : 'other', note: String(e.note || '').slice(0,500), ...(e.salary ? { salary: true } : {}) }); });
-      D.entries = D.entries.slice(-10000);
-      D.entries.sort((a, b) => a.ts - b.ts);
-      if (r.plan) D.plan = cleanPlan(r.plan);
-      if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) D.settings = cleanSettings(r.settings);
-      csCache.clear(); persist(); render(); toast('بازیابی شد');
+      if (r && r.m4l7ki === 'enc') { encFile = r; passSheet('open'); return; }
+      restoreData(r);
     } catch (e) { toast('فایل پشتیبان معتبر نیست'); }
   };
   rd.readAsText(f); ev.target.value = '';
@@ -1356,7 +1369,7 @@ function wtAuto() { clearInterval(wtTimer); wtTimer = setInterval(() => { if (!d
 /* ---------- news (اخبار) ---------- */
 const NW = { items: [], updated: 0, status: 'idle' };
 const NWKEY = 'm4l7ki.nw';
-try { const r = JSON.parse(localStorage.getItem(NWKEY) || 'null'); if (r && Array.isArray(r.items)) { NW.items = r.items.filter(x => typeof x === 'string').slice(0, 8); NW.updated = Number(r.updated) || 0; } } catch (e) {}
+try { const r = JSON.parse(localStorage.getItem(NWKEY) || 'null'); if (r && Array.isArray(r.items)) { NW.items = r.items.map(x => cleanNews(x)).filter(Boolean).slice(0, 8); NW.updated = Number(r.updated) || 0; } } catch (e) {}
 function nwSave() { try { localStorage.setItem(NWKEY, JSON.stringify({ items: NW.items, updated: NW.updated })); } catch (e) {} }
 async function refreshNews(manual) {
   if (NW.status === 'loading') return;
@@ -1378,9 +1391,9 @@ async function refreshNews(manual) {
       const xml = await fetchText(u);
       const doc = new DOMParser().parseFromString(xml, 'text/xml');
       if (doc.querySelector('parsererror')) continue;
-      let got2 = Array.from(doc.querySelectorAll('item > title, entry > title')).slice(0, 8).map(n => (n.textContent || '').trim()).filter(Boolean);
-      if (u.includes('news.google.com')) got2 = got2.map(t => t.replace(/\s-\s[^-]+$/, '').trim());
-      got2 = got2.filter(hasFa).slice(0, 6); // فقط تیتر فارسی؛ اگه فید انگلیسی بود رد می‌شه
+      let got2 = Array.from(doc.querySelectorAll('item, entry')).slice(0, 8).map(newsFromXml).filter(Boolean);
+      if (u.includes('news.google.com')) got2.forEach(n => { n.t = n.t.replace(/\s-\s[^-]+$/, '').trim(); n.d = ''; });
+      got2 = got2.filter(n => hasFa(n.t)).slice(0, 6); // فقط تیتر فارسی؛ اگه فید انگلیسی بود رد می‌شه
       if (got2.length) { items = got2; break; }
     } catch (e) {}
   }
@@ -1390,7 +1403,7 @@ async function refreshNews(manual) {
 }
 function nwPaint(done) { if (done && UI.tab === 'dash' && $('#sheet').hidden) { render(); } }
 function widgetNews() {
-  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اخبار</h2><button class="ib" style="width:34px;height:34px" data-a="nwrefresh" aria-label="بروزرسانی">⟳</button></div>${NW.items.length ? `<ul class="newslist">${NW.items.map((t, i) => `<li class="item" style="--i:${i}">${esc(t)}</li>`).join('')}</ul>` : `<div class="empty">${NW.status === 'loading' ? 'در حال دریافت…' : 'خبری نیست. بروزرسانی رو بزن.'}</div>`}</div>`;
+  return `<div class="card"><div class="line" style="justify-content:space-between"><h2 style="margin:0">اخبار</h2><button class="ib" style="width:34px;height:34px" data-a="nwrefresh" aria-label="بروزرسانی">⟳</button></div>${NW.items.length ? `<ul class="newslist">${NW.items.map((t, i) => `<li style="--i:${i}"><button class="item nitem" data-a="news" data-i="${i}"><span>${esc(t.t)}</span><em>‹</em></button></li>`).join('')}</ul>` : `<div class="empty">${NW.status === 'loading' ? 'در حال دریافت…' : 'خبری نیست. بروزرسانی رو بزن.'}</div>`}</div>`;
 }
 let nwTimer = null;
 function nwAuto() { clearInterval(nwTimer); nwTimer = setInterval(() => { if (!document.hidden) refreshNews(); }, 30 * 60000); }
@@ -1487,6 +1500,10 @@ function syncNative() {
         const at = new Date(dkey(d) + 'T' + (s.brief || '08:00') + ':00').getTime();
         if (at > now) list.push({ id: lnId('brief' + dkey(d)), title: 'm4l7ki', body: 'برنامه امروزت رو ببین.', at });
       }
+      activeBills().forEach(({ b, due }) => {
+        const d = due.date, at = new Date(dkey(d) + 'T09:00:00').getTime();
+        if (at > now) list.push({ id: lnId('bill' + b.id), title: 'سررسید: ' + b.title, body: fmt(b.amt) + ' تومان', at });
+      });
       list.sort((x, y) => x.at - y.at);
       if (list.length) await plug.schedule({ notifications: list.slice(0, 60).map(n => ({ id: n.id, title: n.title, body: n.body, schedule: { at: new Date(n.at), allowWhileIdle: true } })) });
     } catch (e) {}
@@ -1524,12 +1541,12 @@ document.addEventListener('click', ev => {
 
 
 /* ---------- dashboard widgets ---------- */
-const WIDGETS = { today: 'امروز و کار بعدی', shop: 'لیست خرید', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز' };
-const WDEF = [['today', 1], ['shop', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
+const WIDGETS = { today: 'امروز و کار بعدی', shop: 'لیست خرید', market: 'بازار', weather: 'هوا', news: 'اخبار', money: 'پول', habits: 'عادت‌ها', pomo: 'تمرکز', mood: 'حال امروز', quick: 'ثبت سریع', due: 'سررسیدها', goals: 'هدف پس‌انداز', count: 'روزشمار' };
+const WDEF = [['today', 1], ['quick', 1], ['due', 1], ['goals', 1], ['count', 1], ['shop', 1], ['market', 1], ['weather', 1], ['news', 1], ['money', 1], ['habits', 1], ['pomo', 1], ['mood', 0]];
 function widgetList() {
   const w = Array.isArray(D.settings.widgets) ? D.settings.widgets : WDEF, known = Object.keys(WIDGETS);
   const out = w.filter(x => known.includes(x[0])).map(x => [x[0], x[1] ? 1 : 0]);
-  known.forEach(k => { if (!out.some(x => x[0] === k)) out.push([k, 0]); });
+  known.forEach(k => { if (!out.some(x => x[0] === k)) { if (['quick', 'due', 'goals', 'count'].includes(k)) out.splice(Math.min(1, out.length), 0, [k, 1]); else out.push([k, 0]); } });
   return out;
 }
 function widgetMoney(m) {
@@ -1561,13 +1578,13 @@ function widgetMood() {
 }
 function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
-  const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood };
+  const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount };
   const on = widgetList().filter(x => x[1]);
   return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
 }
 function viewMoney(m) {
-  const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['report', 'گزارش']];
-  const body = ({ home: viewHome, ledger: viewLedger, report: viewReport })[sub](m);
+  const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
+  const body = ({ home: viewHome, ledger: viewLedger, report: viewReport, bills: viewBills, debts: viewDebts })[sub](m);
   const seg = `<div class="filters">${S.map(([id, n]) => `<button class="fchip ${sub === id ? 'on' : ''}" data-a="tab" data-id="${id}">${n}</button>`).join('')}</div>`;
   return body.replace('</header>', '</header>' + seg);
 }
@@ -1580,6 +1597,364 @@ document.addEventListener('click', ev => {
   else { const j = a === 'wup' ? i - 1 : i + 1; if (j < 0 || j >= w.length) return; [w[i], w[j]] = [w[j], w[i]]; }
   D.settings.widgets = w; persist(); render();
 });
+
+/* ---------- آپدیت ۲: ثبت چندتایی، قسط و قبض، طلب و بدهی، ثبت سریع، پشتیبان رمزدار ---------- */
+function ymKey(j) { return j.y + '-' + j.m; }
+/* تاریخ سررسید بعدیِ پرداخت‌نشده (ماه شمسی) */
+function billDue(b) {
+  const today = noon(new Date()), tj = jal(today);
+  if (b.lastPaid !== ymKey(tj)) {
+    // این ماه پرداخت نشده: اگه روزش گذشته، همون رو «عقب‌افتاده» نشون بده
+    for (let i = 0; i <= 31; i++) {
+      const d = new Date(today.getTime() - i * DAY), j = jal(d);
+      if (ymKey(j) !== ymKey(tj)) break;
+      if (j.d === b.day) return { date: d, days: -i };
+    }
+  }
+  for (let i = 0; i <= 70; i++) {
+    const d = new Date(today.getTime() + i * DAY), j = jal(d);
+    if (ymKey(j) === b.lastPaid) continue;
+    const last = jal(new Date(d.getTime() + DAY)).m !== j.m;
+    if (j.d === b.day || (last && b.day > j.d)) return { date: d, days: i };
+  }
+  return { date: today, days: 0 };
+}
+const billActive = b => !b.total || b.paidCount < b.total;
+const activeBills = () => (D.plan.bills || []).filter(billActive).map(b => ({ b, due: billDue(b) })).sort((x, y) => x.due.days - y.due.days);
+const openDebts = () => (D.plan.debts || []).filter(d => d.paid < d.amt).sort((a, b) => b.ts - a.ts);
+function dueText(n) { return n < 0 ? `${fmt(-n)} روز عقب افتاده` : n === 0 ? 'امروز' : n === 1 ? 'فردا' : `${fmt(n)} روز دیگه`; }
+/* تعهد ۳۰ روز آینده */
+function monthAhead() { return activeBills().filter(x => x.due.days <= 30).reduce((a, x) => a + x.b.amt, 0); }
+
+function billRow({ b, due }) {
+  const left = b.total ? `${fmt(b.total - b.paidCount)} قسط مونده · کل مانده ${fmt((b.total - b.paidCount) * b.amt)}` : 'هر ماه';
+  return `<div class="ob ${due.days < 0 ? 'late' : due.days <= 3 ? 'soon' : ''}"><div class="main"><b>${esc(b.title)}</b><span class="sub">${dueText(due.days)} · ${fmtDay(due.date)} · ${left}</span>${b.total ? `<div class="meter"><i style="width:${b.paidCount / b.total * 100}%"></i></div>` : ''}</div><div class="side"><b class="num">${fmt(b.amt)}</b><span class="line"><button class="btn sm" data-a="billpay" data-id="${b.id}">پرداخت شد</button><button class="btn ghost sm" data-a="billedit" data-id="${b.id}" aria-label="ویرایش">✎</button></span></div></div>`;
+}
+function debtRow(d) {
+  const rest = d.amt - d.paid;
+  return `<div class="ob ${d.dir}"><div class="main"><b>${esc(d.who || 'یه نفر')}</b><span class="sub">${d.dir === 'owed' ? 'باید ازش بگیرم' : 'باید بهش بدم'} · ${fmtDay(new Date(d.ts))}${d.paid ? ' · از ' + fmt(d.amt) : ''}</span>${d.paid ? `<div class="meter"><i style="width:${d.paid / d.amt * 100}%"></i></div>` : ''}</div><div class="side"><b class="num">${fmt(rest)}</b><span class="line"><button class="btn sm" data-a="debtpay" data-id="${d.id}">تسویه</button><button class="btn ghost sm" data-a="debtdel" data-id="${d.id}" aria-label="حذف">×</button></span></div></div>`;
+}
+function viewBills(m) {
+  const list = activeBills(), ahead = monthAhead();
+  return head(m) + `<div class="card hero"><div class="lbl">تعهد ۳۰ روز آینده</div><div class="big num">${fmt(ahead)}<small>تومان</small></div><div class="insight ${ahead && ahead > m.balance ? 'bad' : ''}">${!list.length ? 'قسط، قبض یا اجاره‌ای ثبت نکردی.' : !ahead ? 'تا ۳۰ روز آینده پرداختی نداری.' : ahead > m.balance ? `${fmt(ahead - Math.max(0, m.balance))} تومان کم داری.` : `بعد از پرداختشون ${fmt(m.balance - ahead)} تومان می‌مونه.`}</div><button class="btn" data-a="billnew">＋ قسط یا قبض جدید</button></div>
+  <div class="card"><h2>قسط و قبض‌ها</h2>${list.length ? list.map(billRow).join('') : '<div class="empty">با دکمهٔ بالا اضافه کن؛ سر موعد یادآوری می‌شه.</div>'}</div>`;
+}
+function viewDebts(m) {
+  const list = openDebts(), sum = dir => list.filter(d => d.dir === dir).reduce((a, d) => a + d.amt - d.paid, 0);
+  return head(m) + `<div class="card hero"><div class="stats"><div class="stat good"><span class="lbl">طلب من</span><b class="num">${fmt(sum('owed'))}</b></div><div class="stat bad"><span class="lbl">بدهی من</span><b class="num">${fmt(sum('owe'))}</b></div></div><button class="btn" data-a="debtnew">＋ ثبت طلب یا بدهی</button></div>
+  <div class="card"><h2>تسویه‌نشده‌ها</h2>${list.length ? list.map(debtRow).join('') : '<div class="empty">بگو یا بنویس: «۲۰۰ هزار از علی طلب دارم»</div>'}</div>`;
+}
+function widgetDue() {
+  const list = activeBills().filter(x => x.due.days <= 7).slice(0, 4);
+  return `<div class="card"><h2>سررسیدهای نزدیک <button class="lnk" data-a="tab" data-id="bills">همه</button></h2>${list.length ? list.map(billRow).join('') : '<div class="empty">تا یه هفتهٔ دیگه سررسیدی نداری.</div>'}</div>`;
+}
+/* ---------- ثبت سریع: خرج‌های تکراری با یک لمس ---------- */
+function quickList() {
+  const since = Date.now() - 90 * DAY, g = new Map();
+  for (const e of D.entries) {
+    if (e.type !== 'out' || e.ts < since) continue;
+    const label = (e.note || catName(e.cat)).trim(), k = e.cat + '|' + e.amt + '|' + norm(label);
+    const o = g.get(k) || { n: 0, ts: 0, amt: e.amt, cat: e.cat, note: label };
+    o.n++; o.ts = Math.max(o.ts, e.ts); g.set(k, o);
+  }
+  return [...g.values()].sort((a, b) => b.n - a.n || b.ts - a.ts).slice(0, 6);
+}
+function widgetQuick() {
+  const q = quickList();
+  return `<div class="card"><h2>ثبت سریع</h2>${q.length ? `<div class="quick">${q.map((x, i) => `<button class="chip qk" data-a="quick" data-i="${i}"><span>${esc(x.note.slice(0, 28))}</span><b class="num">${fmt(x.amt)}</b></button>`).join('')}</div>` : '<div class="empty">چند تا خرج ثبت کن؛ تکراری‌ها اینجا میان و با یک لمس دوباره ثبت می‌شن.</div>'}</div>`;
+}
+/* ---------- چند ثبت در یک جمله ---------- */
+function multiSubmit(text, fromVoice) {
+  const parts = splitEntries(text);
+  if (parts.length < 2) return false;
+  const made = [], debts = [];
+  for (const part of parts) {
+    const dbt = debtFromText(part);
+    if (dbt) { debts.push(dbt); continue; }
+    const p = parseEntry(part);
+    made.push({ id: uid(), ts: Date.now() + made.length, type: p.type, amt: p.amt, cat: p.type === 'in' ? 'in' : (p.cat || 'other'), note: part, ...(p.salary ? { salary: true } : {}) });
+  }
+  made.forEach(e => { D.entries.push(e); tgPush(tgLine(e)); });
+  D.entries.sort((a, b) => a.ts - b.ts);
+  const debtIds = debts.map(d => addDebt(d, false));
+  UI.pending = null; persist(); render(); burst();
+  const n = made.length + debtIds.length;
+  toast(`${fmt(n)} مورد ثبت شد`, () => {
+    const ids = new Set([...made.map(e => e.id), ...debtIds]);
+    D.entries = D.entries.filter(e => !ids.has(e.id));
+    D.plan.debts = (D.plan.debts || []).filter(d => !ids.has(d.id));
+    D.plan.log = (D.plan.log || []).filter(l => !ids.has(l.id));
+    persist(); render();
+  });
+  if (fromVoice) speak('ثبت شد');
+  return true;
+}
+/* طلب‌هایی که قبلاً فقط توی خط زمانی بودن */
+function migrateDebts() {
+  if (D.plan.debtsMigrated) return;
+  D.plan.debts = D.plan.debts || [];
+  (D.plan.log || []).filter(l => l.kind === 'debt' && l.amt > 0 && l.dir && !D.plan.debts.some(d => d.id === l.id)).forEach(l => {
+    const who = (l.text.match(/^(?:طلب از|بدهی به) (.+?):/) || [])[1] || '';
+    D.plan.debts.push({ id: l.id, who, amt: l.amt, paid: 0, dir: l.dir, ts: l.ts });
+  });
+  D.plan.debtsMigrated = true;
+  if (!loadFailed && localStorage.getItem(KEY)) persist();
+}
+/* ---------- فرم‌ها ---------- */
+function sheet(title, body) {
+  const sh = $('#sheet'); sh.hidden = false;
+  sh.innerHTML = `<div class="panel" role="dialog" aria-label="${title}"><h2>${title}</h2>${body}</div>`;
+}
+const fld = (id, label, attrs) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" ${attrs || ''}></div>`;
+function billSheet(id) {
+  const b = (D.plan.bills || []).find(x => x.id === id);
+  sheet(b ? 'ویرایش قسط/قبض' : 'قسط یا قبض جدید',
+    fld('b-title', 'عنوان (مثلاً قسط وام، اجاره، اینترنت)', `value="${esc(b ? b.title : '')}"`) +
+    fld('b-amt', 'مبلغ هر ماه (تومان)', `inputmode="numeric" value="${b ? b.amt : ''}"`) +
+    fld('b-day', 'روز سررسید در ماه شمسی (۱ تا ۳۱)', `inputmode="numeric" value="${b ? b.day : ''}"`) +
+    fld('b-total', 'تعداد قسط باقی‌مانده (برای قبض و اجاره خالی بذار)', `inputmode="numeric" value="${b && b.total ? b.total - b.paidCount : ''}"`) +
+    `<div class="line"><button class="btn" data-a="billsave" data-id="${b ? b.id : ''}">ذخیره</button>${b ? `<button class="btn danger" data-a="billdel" data-id="${b.id}">حذف</button>` : ''}<button class="btn ghost" data-a="eclose">بستن</button></div>`);
+}
+function debtSheet() {
+  sheet('ثبت طلب یا بدهی',
+    `<div class="field"><label for="d-dir">نوع</label><select id="d-dir"><option value="owed">طلب دارم (باید بگیرم)</option><option value="owe">بدهکارم (باید بدم)</option></select></div>` +
+    fld('d-who', 'اسم طرف') + fld('d-amt', 'مبلغ (تومان)', 'inputmode="numeric"') +
+    `<div class="line"><button class="btn" data-a="debtsave">ذخیره</button><button class="btn ghost" data-a="eclose">بستن</button></div>`);
+}
+function paySheet(id) {
+  const d = (D.plan.debts || []).find(x => x.id === id); if (!d) return;
+  sheet(`تسویه با ${esc(d.who || 'طرف')}`,
+    fld('d-pay', 'چقدرش تسویه شد؟ (تومان)', `inputmode="numeric" value="${(d.amt - d.paid).toLocaleString('en-US')}"`) +
+    `<div class="sw"><label for="d-rec">توی دفتر پول هم ثبت بشه (${d.dir === 'owed' ? 'واریزی' : 'خرج'})</label><input id="d-rec" type="checkbox" checked></div>` +
+    `<div class="line"><button class="btn" data-a="debtdo" data-id="${d.id}">تأیید</button><button class="btn ghost" data-a="eclose">بستن</button></div>`);
+}
+/* ---------- پشتیبان رمزدار (AES-GCM) ---------- */
+function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function cryptoKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptBackup(pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(pass, salt), new TextEncoder().encode(JSON.stringify(D)));
+  return JSON.stringify({ m4l7ki: 'enc', v: 1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) });
+}
+async function decryptBackup(o, pass) {
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, await cryptoKey(pass, unb64(o.salt)), unb64(o.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function tgSendFile(name, text) {
+  const t = D.settings.tg, fd = new FormData();
+  fd.append('chat_id', t.chat); fd.append('caption', '🔐 پشتیبان رمزدار m4l7ki');
+  fd.append('document', new Blob([text], { type: 'application/json' }), name);
+  const send = window.CapacitorWebFetch || window.fetch.bind(window);
+  const r = await send('https://api.telegram.org/bot' + t.token + '/sendDocument', { method: 'POST', body: fd, credentials: 'omit' });
+  const j = await r.json().catch(() => null); return !!(j && j.ok);
+}
+let encFile = null;
+function passSheet(mode) {
+  sheet(mode === 'open' ? 'رمز فایل پشتیبان' : 'رمز برای پشتیبان',
+    fld('pw1', 'رمز (حداقل ۶ حرف)', 'type="password" autocomplete="off"') +
+    (mode === 'open' ? '' : fld('pw2', 'تکرار رمز', 'type="password" autocomplete="off"') + '<p class="hint">اگه رمز یادت بره، فایل هیچ‌جوری باز نمی‌شه.</p>') +
+    `<div class="line"><button class="btn" data-a="pwok" data-mode="${mode}">تأیید</button><button class="btn ghost" data-a="eclose">بستن</button></div>`);
+}
+async function passDone(mode) {
+  const p = ($('#pw1') || {}).value || '';
+  if (p.length < 6) { toast('رمز حداقل ۶ حرف باشه'); return; }
+  if (mode !== 'open' && p !== $('#pw2').value) { toast('دو تا رمز یکی نیستن'); return; }
+  try {
+    if (mode === 'open') { const r = await decryptBackup(encFile, p); closeSheet(); restoreData(r); return; }
+    closeSheet(); toast('در حال رمزگذاری…');
+    const text = await encryptBackup(p), name = `m4l7ki-${stamp()}-encrypted.json`;
+    if (mode === 'save') await download(name, 'application/json', text);
+    else toast((await tgSendFile(name, text)) ? 'پشتیبان رمزدار به تلگرام رفت' : 'ارسال نشد؛ توکن و اینترنت رو چک کن');
+  } catch (e) { toast(mode === 'open' ? 'رمز اشتباهه یا فایل خرابه' : 'انجام نشد؛ دوباره امتحان کن'); }
+}
+/* ---------- جشن طلایی ---------- */
+function burst() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'burst';
+  for (let i = 0; i < 26; i++) {
+    const p = document.createElement('i'), a = Math.random() * 6.283, r = 60 + Math.random() * 130;
+    p.style.cssText = `--x:${Math.cos(a) * r}px;--y:${Math.sin(a) * r - 80}px;--r:${Math.random() * 540}deg;animation-delay:${Math.random() * .08}s`;
+    box.appendChild(p);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 1100);
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === 'quick') {
+    const x = quickList()[+b.dataset.i]; if (!x) return;
+    saveEntry({ id: uid(), ts: Date.now(), type: 'out', amt: x.amt, cat: x.cat, note: x.note }); burst();
+  }
+  else if (a === 'billnew') billSheet();
+  else if (a === 'billedit') billSheet(id);
+  else if (a === 'billsave') {
+    const title = $('#b-title').value.trim(), amt = intOf($('#b-amt').value), day = intOf($('#b-day').value), rest = intOf($('#b-total').value) || 0;
+    if (!title || !(amt >= 1) || !(day >= 1 && day <= 31)) { toast('عنوان، مبلغ و روز سررسید رو درست وارد کن'); return; }
+    D.plan.bills = D.plan.bills || [];
+    let x = D.plan.bills.find(v => v.id === id);
+    if (!x) {
+      const tj = jal(new Date());
+      x = { id: uid(), paidCount: 0, lastPaid: day < tj.d ? ymKey(tj) : '' }; D.plan.bills.push(x);
+    }
+    Object.assign(x, { title, amt, day, total: rest ? x.paidCount + rest : 0 });
+    persist(); closeSheet(); render(); toast('ذخیره شد');
+  }
+  else if (a === 'billdel') twoStep('billdel', b, 'مطمئنی؟', () => { D.plan.bills = D.plan.bills.filter(x => x.id !== id); closeSheet(); persist(); render(); });
+  else if (a === 'billpay') {
+    const x = (D.plan.bills || []).find(v => v.id === id); if (!x) return;
+    const due = billDue(x), prev = { lastPaid: x.lastPaid, paidCount: x.paidCount };
+    const e = { id: uid(), ts: Date.now(), type: 'out', amt: x.amt, cat: 'home', note: x.title };
+    x.lastPaid = ymKey(jal(due.date)); x.paidCount++;
+    D.entries.push(e); D.entries.sort((p, q) => p.ts - q.ts); tgPush(tgLine(e)); persist(); render(); burst();
+    toast(x.total && x.paidCount >= x.total ? `آخرین قسط «${x.title}» تموم شد 🎉` : 'پرداخت ثبت شد', () => { Object.assign(x, prev); removeEntry(e.id); });
+  }
+  else if (a === 'debtnew') debtSheet();
+  else if (a === 'debtsave') {
+    const amt = intOf($('#d-amt').value); if (!(amt >= 1)) { toast('مبلغ درست وارد کن'); return; }
+    const d = { amt, dir: $('#d-dir').value, person: $('#d-who').value.trim() };
+    closeSheet(); addDebt(d, false);
+  }
+  else if (a === 'debtpay') paySheet(id);
+  else if (a === 'debtdo') {
+    const d = (D.plan.debts || []).find(v => v.id === id); if (!d) return;
+    const amt = Math.min(intOf($('#d-pay').value) || 0, d.amt - d.paid); if (!(amt >= 1)) { toast('مبلغ درست وارد کن'); return; }
+    const rec = $('#d-rec').checked; d.paid += amt; closeSheet();
+    let e = null;
+    if (rec) {
+      e = { id: uid(), ts: Date.now(), type: d.dir === 'owed' ? 'in' : 'out', amt, cat: d.dir === 'owed' ? 'in' : 'other', note: (d.dir === 'owed' ? 'دریافت طلب از ' : 'پرداخت بدهی به ') + (d.who || 'طرف') };
+      D.entries.push(e); D.entries.sort((p, q) => p.ts - q.ts); tgPush(tgLine(e));
+    }
+    persist(); render(); burst();
+    toast(d.paid >= d.amt ? 'کامل تسویه شد' : 'ثبت شد', () => { d.paid -= amt; if (e) removeEntry(e.id); else { persist(); render(); } });
+  }
+  else if (a === 'debtdel') twoStep('debtdel' + id, b, 'حذف؟', () => { D.plan.debts = D.plan.debts.filter(x => x.id !== id); persist(); render(); });
+  else if (a === 'encsave') passSheet('save');
+  else if (a === 'enctg') { const t = D.settings.tg; if (!t.token || !t.chat) toast('اول توکن و آیدی تلگرام رو ذخیره کن'); else passSheet('tg'); }
+  else if (a === 'pwok') passDone(b.dataset.mode);
+});
+
+/* ---------- آپدیت ۳: متن خبر، جستجوی سراسری، هدف پس‌انداز، روزشمار ---------- */
+function cleanNews(x) {
+  if (typeof x === 'string') return { t: x.slice(0, 300), l: '', d: '', at: 0 };
+  if (!x || !x.t) return null;
+  return { t: String(x.t).slice(0, 300), l: /^https?:\/\//i.test(x.l) ? String(x.l).slice(0, 600) : '', d: String(x.d || '').slice(0, 1500), at: Number(x.at) || 0 };
+}
+function htmlText(s) { return (new DOMParser().parseFromString(String(s || ''), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }
+function newsFromXml(n) {
+  const q = sel => { const e = n.querySelector(sel); return e ? (e.textContent || '').trim() : ''; };
+  const link = n.querySelector('link');
+  return cleanNews({ t: q('title'), l: (link && (link.getAttribute('href') || link.textContent) || '').trim(), d: htmlText(q('description') || q('summary')), at: Date.parse(q('pubDate') || q('updated') || q('published')) || 0 });
+}
+/* متن کامل خبر؛ توی اپ با درخواست بومی تا محدودیت مرورگر جلوش رو نگیره */
+async function articleText(url) {
+  const http = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp;
+  let html = '';
+  if (isNativeApp() && http) {
+    const r = await http.get({ url, responseType: 'text', connectTimeout: 9000, readTimeout: 9000 });
+    if (r.status >= 200 && r.status < 300) html = String(r.data);
+  } else {
+    const r = await fetch(url, { credentials: 'omit' }); if (r.ok) html = await r.text();
+  }
+  if (!html) return [];
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,style,nav,header,footer,aside,form').forEach(e => e.remove());
+  const box = doc.querySelector('[itemprop=articleBody], .item-text, .item-body, .news-body, article .body, .body, article') || doc.body;
+  let ps = [...box.querySelectorAll('p')];
+  if (!ps.length) ps = [...doc.querySelectorAll('p')];
+  const out = []; let len = 0;
+  for (const p of ps) {
+    const t = (p.textContent || '').replace(/\s+/g, ' ').trim();
+    if (t.length < 30 || !/[\u0600-\u06FF]/.test(t)) continue;
+    out.push(t); len += t.length; if (len > 6000) break;
+  }
+  return out;
+}
+let newsOpen = '';
+async function openNews(i) {
+  const n = NW.items[i]; if (!n) return;
+  newsOpen = n.t;
+  const link = n.l ? `<a class="btn" href="${esc(n.l)}" target="_blank" rel="noopener">ادامه در سایت</a>` : '';
+  sheet('خبر', `<div class="article"><h3>${esc(n.t)}</h3>${n.at ? `<span class="sub">${fmtDay(new Date(n.at))} ${fmtTime(new Date(n.at))}</span>` : ''}<div id="art">${n.d ? `<p>${esc(n.d)}</p>` : ''}</div><p class="hint" id="artst">${n.l ? 'در حال دریافت متن خبر…' : 'برای دیدن متن، اول ⟳ کنار اخبار رو بزن.'}</p></div><div class="line">${link}<button class="btn ghost" data-a="eclose">بستن</button></div>`);
+  if (!n.l) return;
+  let ps = [];
+  try { ps = await articleText(n.l); } catch (e) {}
+  const box = $('#art'), st = $('#artst');
+  if (!box || newsOpen !== n.t) return;
+  if (ps.join('').length > (n.d || '').length) { box.innerHTML = ps.map(p => `<p>${esc(p)}</p>`).join(''); st.textContent = ''; }
+  else st.textContent = n.d ? 'متن کامل دریافت نشد؛ «ادامه در سایت» رو بزن.' : 'متن خبر دریافت نشد؛ «ادامه در سایت» رو بزن.';
+}
+/* ---------- جستجوی سراسری ---------- */
+function searchNorm(s) { return norm(s).replace(/[آأإ]/g, 'ا').toLowerCase(); }
+function searchAll(q) {
+  const k = searchNorm(q); if (k.length < 2) return '<div class="empty">حداقل دو حرف بنویس.</div>';
+  const has = s => searchNorm(s).includes(k), out = [];
+  const add = (kind, title, sub) => out.push(`<div class="ob"><div class="main"><b>${esc(title)}</b><span class="sub">${kind}${sub ? ' · ' + sub : ''}</span></div></div>`);
+  [...D.entries].reverse().filter(e => has((e.note || '') + ' ' + catName(e.cat) + ' ' + e.amt)).slice(0, 15).forEach(e => add(e.type === 'in' ? 'واریزی' : 'خرج', e.note || catName(e.cat), fmt(e.amt) + ' · ' + fmtDay(new Date(e.ts))));
+  D.plan.tasks.filter(t => has(t.title)).slice(-10).forEach(t => add('کار', t.title, fmtDay(keyDate(t.date)) + (t.done ? ' · انجام شده' : '')));
+  (D.plan.bills || []).filter(b => has(b.title)).forEach(b => add('قسط و قبض', b.title, fmt(b.amt)));
+  (D.plan.debts || []).filter(d => has(d.who)).forEach(d => add(d.dir === 'owed' ? 'طلب' : 'بدهی', d.who, fmt(d.amt - d.paid) + ' مانده'));
+  (D.plan.shop || []).filter(s => has(s.name || s.title || s.text || '')).slice(-8).forEach(s => add('لیست خرید', s.name || s.title || s.text, ''));
+  (D.plan.goals || []).filter(g => has(g.title)).forEach(g => add('هدف', g.title, fmt(g.saved) + ' از ' + fmt(g.target)));
+  (D.plan.events || []).filter(e => has(e.title)).forEach(e => add('روزشمار', e.title, fmtDay(keyDate(e.date))));
+  return out.join('') || '<div class="empty">چیزی پیدا نشد.</div>';
+}
+function searchSheet() {
+  sheet('جستجو در همه‌چیز', `<input id="gq" type="search" placeholder="خرج، کار، قسط، اسم آدم…"><div id="gres" class="results"></div><button class="btn ghost" data-a="eclose">بستن</button>`);
+  $('#gq').focus();
+}
+/* ---------- هدف پس‌انداز ---------- */
+function goalRow(g) {
+  const p = Math.min(100, g.saved / g.target * 100);
+  return `<div class="ob"><div class="main"><b>${esc(g.title)}${p >= 100 ? ' 🏆' : ''}</b><span class="sub">${fmt(g.saved)} از ${fmt(g.target)} · ${fmt(Math.floor(p))}٪</span><div class="meter"><i style="width:${p}%"></i></div></div><div class="side"><span class="line"><button class="btn sm" data-a="goaladd" data-id="${g.id}">＋ پول</button><button class="btn ghost sm" data-a="goaldel" data-id="${g.id}" aria-label="حذف">×</button></span></div></div>`;
+}
+function widgetGoals() {
+  const l = D.plan.goals || [];
+  return `<div class="card"><h2>هدف‌های پس‌انداز <button class="lnk" data-a="goalnew">＋ هدف</button></h2>${l.length ? l.map(goalRow).join('') : '<div class="empty">مثلاً «گوشی جدید» رو اضافه کن و پیشرفتش رو ببین.</div>'}</div>`;
+}
+/* ---------- روزشمار ---------- */
+function daysTo(key) { return Math.round((keyDate(key) - noon(new Date())) / DAY); }
+function jalToKey(text) {
+  const m = norm(text).replace(/\s/g, '').match(/^(?:(1[34]\d\d)[\/\-.])?(\d{1,2})[\/\-.](\d{1,2})$/);
+  if (!m) return '';
+  const y = +m[1] || 0, mo = +m[2], d = +m[3], start = noon(new Date()).getTime();
+  for (let i = 0; i <= 1100; i++) { const x = new Date(start + i * DAY), j = jal(x); if (j.m === mo && j.d === d && (!y || j.y === y)) return dkey(x); }
+  return '';
+}
+function widgetCount() {
+  const l = (D.plan.events || []).filter(e => daysTo(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="card"><h2>روزشمار <button class="lnk" data-a="evnew">＋ مناسبت</button></h2>${l.length ? `<div class="counts">${l.slice(0, 6).map(e => { const n = daysTo(e.date); return `<button class="cnt ${n <= 3 ? 'near' : ''}" data-a="evdel" data-id="${e.id}"><b class="num">${n ? fmt(n) : '🎉'}</b><span>${n ? 'روز تا' : 'امروز'} ${esc(e.title)}</span></button>`; }).join('')}</div>` : '<div class="empty">تولد، امتحان، سفر… اضافه کن تا روزها رو بشماره.</div>'}</div>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a === 'news') openNews(+b.dataset.i);
+  else if (a === 'search') searchSheet();
+  else if (a === 'goalnew') sheet('هدف جدید', fld('g-title', 'برای چی؟') + fld('g-target', 'مبلغ هدف (تومان)', 'inputmode="numeric"') + '<div class="line"><button class="btn" data-a="goalsave">ذخیره</button><button class="btn ghost" data-a="eclose">بستن</button></div>');
+  else if (a === 'goalsave') {
+    const title = $('#g-title').value.trim(), target = intOf($('#g-target').value);
+    if (!title || !(target >= 1)) { toast('عنوان و مبلغ رو وارد کن'); return; }
+    (D.plan.goals = D.plan.goals || []).push({ id: uid(), title, target, saved: 0 }); persist(); closeSheet(); render();
+  }
+  else if (a === 'goaladd') sheet('اضافه کردن به هدف', fld('g-amt', 'چقدر کنار گذاشتی؟ (تومان)', 'inputmode="numeric"') + `<p class="hint">این مبلغ خرج حساب نمی‌شه؛ فقط پیشرفت هدف رو نشون می‌ده.</p><div class="line"><button class="btn" data-a="goaldo" data-id="${id}">ثبت</button><button class="btn ghost" data-a="eclose">بستن</button></div>`);
+  else if (a === 'goaldo') {
+    const g = (D.plan.goals || []).find(x => x.id === id), v = intOf($('#g-amt').value);
+    if (!g || !(v >= 1)) { toast('مبلغ درست وارد کن'); return; }
+    g.saved += v; persist(); closeSheet(); render(); burst(); toast(g.saved >= g.target ? 'به هدفت رسیدی 🏆' : 'اضافه شد');
+  }
+  else if (a === 'goaldel') twoStep('goaldel' + id, b, 'حذف؟', () => { D.plan.goals = D.plan.goals.filter(x => x.id !== id); persist(); render(); });
+  else if (a === 'evnew') sheet('مناسبت جدید', fld('v-title', 'عنوان') + fld('v-date', 'تاریخ شمسی، مثل ۱۲/۲۹ یا ۱۴۰۶/۱/۱۵') + '<div class="line"><button class="btn" data-a="evsave">ذخیره</button><button class="btn ghost" data-a="eclose">بستن</button></div>');
+  else if (a === 'evsave') {
+    const title = $('#v-title').value.trim(), date = jalToKey($('#v-date').value);
+    if (!title || !date) { toast('عنوان و تاریخ رو درست وارد کن'); return; }
+    (D.plan.events = D.plan.events || []).push({ id: uid(), title, date }); persist(); closeSheet(); render();
+  }
+  else if (a === 'evdel') { const e = (D.plan.events || []).find(x => x.id === id); if (!e) return; D.plan.events = D.plan.events.filter(x => x.id !== id); persist(); render(); toast('حذف شد: ' + e.title, () => { D.plan.events.push(e); persist(); render(); }); }
+});
+document.addEventListener('input', ev => { if (ev.target.id === 'gq') $('#gres').innerHTML = searchAll(ev.target.value); });
 
 /* ---------- splash ---------- */
 function splash() {
@@ -1597,6 +1972,7 @@ function splash() {
 /* ---------- boot ---------- */
 splash();
 load();
+migrateDebts();
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (new URLSearchParams(location.search).get('voice') === '1') setTimeout(() => { if (!UI.locked) listen(); }, 500);
@@ -1624,6 +2000,15 @@ new MutationObserver(() => { const el = document.getElementById('clk'); if (el &
 
 /* ---------- motion layer ---------- */
 function motionAfter(app) {
+  if (app.classList.contains('enter') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    app.querySelectorAll('.big').forEach(el => {
+      const node = el.firstChild; if (!node || node.nodeType !== 3) return;
+      const txt = node.nodeValue, neg = /[-−]/.test(txt), to = parseInt(norm(txt).replace(/\D/g, ''), 10);
+      if (!to) return;
+      const t0 = performance.now(), step = now => { const k = Math.min(1, (now - t0) / 800); node.nodeValue = k < 1 ? (neg ? '−' : '') + fmt(to * (1 - Math.pow(1 - k, 3))) : txt; if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+  }
   app.querySelectorAll('.item,.task,.tile,.row,.stat,.tk,.chip,.insight,.habit,.legend i,.dots7 i').forEach((el, i) => el.style.setProperty('--i', Math.min(i, 14)));
   if (app.classList.contains('enter')) {
     app.querySelectorAll('.meter i').forEach(el => { el.style.transformOrigin = getComputedStyle(document.documentElement).direction === 'rtl' ? 'right' : 'left'; });
@@ -1684,7 +2069,7 @@ function debtFromText(text) {
   const p = parseEntry(t);
   const amt = p && p.amt ? p.amt : 0;
   if (!amt) return null;
-  const words = t.split(/\s+/).filter(w => /^[\u0600-\u06FF]+$/.test(w));
+  const words = t.split(/\s+/).filter(w => /^[\u0621-\u064A\u066E-\u06D3\u200c]+$/.test(w));
   const person = words.find(w => !DEBT_STOP.test(w) && w.length >= 2) || '';
   return { amt, dir, person, note: t };
 }
@@ -1695,13 +2080,16 @@ function addDebt(d, fromVoice) {
   const title = `${label} ${d.person || 'یه نفر'}: ${fmt(d.amt)} تومان`;
   D.plan.log = D.plan.log || [];
   const l = { id: uid(), ts: Date.now(), kind: 'debt', text: title, amt: d.amt, dir: d.dir };
-  D.plan.log.push(l); persist(); render();
+  D.plan.log.push(l);
+  (D.plan.debts = D.plan.debts || []).push({ id: l.id, who: d.person || '', amt: d.amt, paid: 0, dir: d.dir, ts: l.ts });
+  persist(); render();
   toast('ثبت شد: ' + title, () => rmLog(l.id));
   if (fromVoice) speak(`${spokenMoney(d.amt)} ${label} ${d.person || ''} ثبت شد`);
+  return l.id;
 }
 const dayKeyOf = ts => dkey(new Date(ts));
 const hhmm = ts => { const d = new Date(ts), p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()); };
-function rmLog(id) { D.plan.log = (D.plan.log || []).filter(x => x.id !== id); persist(); render(); }
+function rmLog(id) { D.plan.log = (D.plan.log || []).filter(x => x.id !== id); D.plan.debts = (D.plan.debts || []).filter(x => x.id !== id); persist(); render(); }
 function logCard() {
   const k = todayKey(), L = (D.plan.log || []).filter(x => dayKeyOf(x.ts) === k).sort((a, b) => b.ts - a.ts);
   const E = D.entries.filter(e => dayKeyOf(e.ts) === k).map(e => ({ id: e.id, ts: e.ts, kind: e.type === 'in' ? 'in' : 'out', text: (e.type === 'in' ? '+' : '−') + fmt(e.amt) + ' · ' + (e.type === 'in' ? 'واریزی' : catName(e.cat)), money: 1 }));
