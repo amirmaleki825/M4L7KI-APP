@@ -536,7 +536,7 @@ function renderTabs() {
 const meterCls = r => r >= 1 ? 'bad' : r >= .85 ? 'warn' : '';
 const avatar = () => D.settings.avatar || 'avatar.jpg';
 function head(m) {
-  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}<button class="ib srch" data-a="search" aria-label="جستجو">🔎</button></div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
+  return `<header><div class="who"><img class="av" src="${avatar()}" alt="">${ICO}</div><div class="date"><div class="dt">${fmtFull(m.now)}</div><div class="clk" id="clk" dir="ltr"></div></div></header>`;
 }
 function itemHtml(e) {
   const d = new Date(e.ts);
@@ -629,6 +629,7 @@ function viewReport(m) {
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
   return head(m) + `
+  <div class="card"><h2>جستجو</h2><button class="btn ghost" data-a="search">جستجو در خرج‌ها، کارها، قسط‌ها و…</button></div>
   <div class="card"><h2>عکس پروفایل</h2><div class="line"><img class="av big" src="${avatar()}" alt=""><button class="btn ghost sm" data-a="avpick">انتخاب عکس</button>${s.avatar ? '<button class="btn danger sm" data-a="avreset">برگرداندن عکس اصلی</button>' : ''}</div><input id="avf" type="file" accept="image/*" hidden></div>
   <div class="card"><h2>واریزی و چرخهٔ ماهانه</h2>
     <div class="field"><label for="nm">اسمی که باهات صدا بزنم</label><input id="nm" value="${esc(s.name || '')}"></div>
@@ -1884,7 +1885,7 @@ async function openNews(i) {
   try { ps = await articleText(n.l); } catch (e) {}
   const box = $('#art'), st = $('#artst');
   if (!box || newsOpen !== n.t) return;
-  if (ps.join('').length > (n.d || '').length) { box.innerHTML = ps.map(p => `<p>${esc(p)}</p>`).join(''); st.textContent = ''; }
+  if (ps.join('').length > (n.d || '').length) { box.innerHTML = ps.map(p => `<p>${esc(p)}</p>`).join(''); st.textContent = ''; const out = $('.panel a'); if (out) out.remove(); }
   else st.textContent = n.d ? 'متن کامل دریافت نشد؛ «ادامه در سایت» رو بزن.' : 'متن خبر دریافت نشد؛ «ادامه در سایت» رو بزن.';
 }
 /* ---------- جستجوی سراسری ---------- */
