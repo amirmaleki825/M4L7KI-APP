@@ -374,6 +374,8 @@ function removeEntry(id) {
 }
 /* ---------- Telegram sync (across this user's own devices) ---------- */
 const TGQ = 'm4l7ki.tgq';
+/* گروه ثبت تراکنش؛ گروه قدیمی الان مال کاربرهاست و نباید چیزی از تراکنش‌ها بگیره */
+const TX_CHAT = '-5433843148', PUBLIC_CHAT = '-1005952796143';
 function tgQueueGet() { try { const a = JSON.parse(localStorage.getItem(TGQ) || '[]'); return Array.isArray(a) ? a.slice(-200) : []; } catch (e) { return []; } }
 function tgQueueSet(a) { try { localStorage.setItem(TGQ, JSON.stringify(a.slice(-200))); } catch (e) {} }
 function tgPush(text) {
@@ -392,6 +394,8 @@ async function tgSendRaw(token, chat, text) {
       body: JSON.stringify({ chat_id: chat, text, disable_notification: true })
     });
     const data = await r.json().catch(() => null);
+    const moved = data && data.parameters && data.parameters.migrate_to_chat_id;
+    if (moved && D.settings.tg.chat === String(chat)) { D.settings.tg.chat = String(moved); persist(); return tgSendRaw(token, String(moved), text); }
     return !!(data && data.ok);
   } finally { clearTimeout(to); }
 }
@@ -1984,8 +1988,7 @@ async function tgUnlock() {
   if (!pass) { toast('رمز رو وارد کن'); return; }
   let token;
   try { token = (await decryptBackup(tgVault(), pass)).t; } catch (e) { toast('رمز اشتباهه'); return; }
-  D.settings.tg.token = token; persist(); render();
-  tgFindChat();
+  D.settings.tg.token = token; tgUseChat(TX_CHAT);
 }
 async function tgApi(token, method) {
   const send = window.CapacitorWebFetch || window.fetch.bind(window);
@@ -2021,7 +2024,7 @@ document.addEventListener('click', ev => {
 /* ---------- فعال‌سازی و اشتراک (بدون سرور) ---------- */
 function licPub() { return {"kty":"EC","crv":"P-256","x":"Tp2ZHLRZU3MzKriJUFJe5lPYz9OJi0y93UW6s7a9xEI","y":"VQ2EplovcI06jMzy4VqfK5egABrrv27jfEpB-Bop-90"}; }
 function licVault() { return {"salt":"Y0V0u25NCuckVBevqExqHw==","iv":"ZmiMTPuuHJVhxiRw","data":"iNJIvUKWlf5INCatW2tvY84tKXuU71nj33TjY0DAYoTPqdfdmRwPI9eR5bUhbv2XjgJzQCoYLevLi2ee2R3TOmHmV64I6K7cR4hw8eoxet+s2dVLql+UsAmvQe+9wMjc9vKxvbMSe8ppRmBZN2dTBbq5CHjeEPjLlIX8WKLXNQwl9zXa2kagN1oHM0/Pn197xKvD0Xt4vybgj6R6/e8LXo9a5CS8Z7s6iY9CJxqp7lKxEX96k7Qj93jYHGzlJdelazSlZvNqu7zaXafITThODcr8ZHT9xz0XGZ2ImGUI"}; }
-function licDurs() { return [[30, '۳۰ دقیقه'], [60, '۱ ساعت'], [1440, '۲۴ ساعت'], [10080, '۱ هفته'], [43200, '۱ ماه'], [129600, '۳ ماه'], [525600, '۱ سال'], [0, 'دائمی']]; }
+function licDurs() { return [[120, 'آزمایشی (۲ ساعت)'], [30, '۳۰ دقیقه'], [60, '۱ ساعت'], [1440, '۲۴ ساعت'], [10080, '۱ هفته'], [43200, '۱ ماه'], [129600, '۳ ماه'], [525600, '۱ سال'], [0, 'دائمی']]; }
 const LICKEY = 'm4l7ki.lic', ADMKEY = 'm4l7ki.adm';
 var LIC = null, admKey = null, lockShown = false;
 function licSave() { try { localStorage.setItem(LICKEY, JSON.stringify(LIC)); } catch (e) {} }
@@ -2312,6 +2315,7 @@ function splash() {
 /* ---------- boot ---------- */
 splash();
 load();
+if (D.settings.tg && String(D.settings.tg.chat) === PUBLIC_CHAT) { D.settings.tg.chat = TX_CHAT; persist(); }
 licInit();
 migrateDebts();
 render();
