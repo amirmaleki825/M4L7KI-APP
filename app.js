@@ -629,7 +629,6 @@ function viewReport(m) {
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
   return head(m) + `
-  <div class="card"><h2>جستجو</h2><button class="btn ghost" data-a="search">جستجو در خرج‌ها، کارها، قسط‌ها و…</button></div>
   <div class="card"><h2>عکس پروفایل</h2><div class="line"><img class="av big" src="${avatar()}" alt=""><button class="btn ghost sm" data-a="avpick">انتخاب عکس</button>${s.avatar ? '<button class="btn danger sm" data-a="avreset">برگرداندن عکس اصلی</button>' : ''}</div><input id="avf" type="file" accept="image/*" hidden></div>
   <div class="card"><h2>واریزی و چرخهٔ ماهانه</h2>
     <div class="field"><label for="nm">اسمی که باهات صدا بزنم</label><input id="nm" value="${esc(s.name || '')}"></div>
@@ -642,9 +641,12 @@ function viewSettings(m) {
     <button class="btn" data-a="savepct">ذخیرهٔ سهم‌ها</button></div>
   <div class="card"><h2>روال ثابت روزانه</h2><textarea id="routine-text" rows="8">${esc(D.plan.routine.map(r => r[0] + ' ' + r[1]).join('\n'))}</textarea><p class="hint">هر خط: ساعت و عنوان، مثل ۰۷:۰۰ ورزش</p><button class="btn" data-a="saveroutine">ذخیرهٔ روال</button></div>
   <div class="card"><h2>ویجت‌های داشبورد</h2>${widgetList().map(([id, on], i, arr) => `<div class="sw"><label><input type="checkbox" ${on ? 'checked' : ''} data-a="wtog" data-id="${id}"> ${WIDGETS[id]}</label><span class="line" style="gap:6px"><button class="ib" style="width:34px;height:34px" data-a="wup" data-id="${id}" ${i === 0 ? 'disabled' : ''} aria-label="بالا">↑</button><button class="ib" style="width:34px;height:34px" data-a="wdn" data-id="${id}" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="پایین">↓</button></span></div>`).join('')}<p class="hint">ویجت‌ها داخل برنامه‌ان. ویجت روی صفحهٔ اصلی گوشی فقط با برنامهٔ اندرویدی واقعی ممکنه.</p></div>
+  <div class="card"><h2>جستجو</h2><button class="btn ghost" data-a="search">جستجو در خرج‌ها، کارها، قسط‌ها و…</button></div>
   <div class="card"><h2>اعلان‌ها</h2>${!notifSupported() ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && canNotify() ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
   <div class="card"><h2>سینک خودکار با تلگرام (بین گوشی‌های خودت)</h2>
-    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" value="${esc(s.tg.token||'')}" placeholder="از BotFather"></div>
+    ${s.tg.token && s.tg.chat ? '' : `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>`}
+    ${s.tg.token && !s.tg.chat ? '<button class="btn ghost" data-a="tgfind">پیدا کردن گروه</button>' : ''}
+    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" value="${esc(s.tg.token||'')}" placeholder="از BotFather"></div>
     <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" value="${esc(s.tg.chat||'')}" placeholder="مثلاً -1001234567890"></div>
     <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${s.tg.on ? 'checked' : ''} data-a="tgtoggle"></div>
     <div class="line"><button class="btn" data-a="tgsave">ذخیره</button><button class="btn ghost sm" data-a="tgtest">تست ارسال</button></div>
@@ -1956,6 +1958,46 @@ document.addEventListener('click', ev => {
   else if (a === 'evdel') { const e = (D.plan.events || []).find(x => x.id === id); if (!e) return; D.plan.events = D.plan.events.filter(x => x.id !== id); persist(); render(); toast('حذف شد: ' + e.title, () => { D.plan.events.push(e); persist(); render(); }); }
 });
 document.addEventListener('input', ev => { if (ev.target.id === 'gq') $('#gres').innerHTML = searchAll(ev.target.value); });
+
+/* ---------- فعال‌سازی تلگرام با رمز (توکن فقط رمزگذاری‌شده اینجاست) ---------- */
+function tgVault() { return {"salt":"6paJAr2oYcAF3o1w20Xogg==","iv":"52Iyyoy7mIg/RhWn","data":"n0JmvRxAIzc/VDqIhx3j0K1T+4HOVi9CmYY21wYEnnfEKOhgf3kfA+rVgiv6iqCKWL/AVm9LVkqECKNz5Bc70y2GJxJxEg=="}; }
+async function tgApi(token, method) {
+  const send = window.CapacitorWebFetch || window.fetch.bind(window);
+  const r = await send('https://api.telegram.org/bot' + token + '/' + method, { cache: 'no-store', credentials: 'omit' });
+  const j = await r.json().catch(() => null);
+  if (!j || !j.ok) throw new Error((j && j.description) || 'telegram');
+  return j.result;
+}
+async function tgUnlock() {
+  const pass = ($('#tgpass').value || '').trim().toLowerCase();
+  if (!pass) { toast('رمز رو وارد کن'); return; }
+  let token;
+  try { token = (await decryptBackup(tgVault(), pass)).t; } catch (e) { toast('رمز اشتباهه'); return; }
+  D.settings.tg.token = token; persist(); render();
+  tgFindChat();
+}
+function tgUseChat(id) {
+  D.settings.tg.chat = String(id); D.settings.tg.on = true; persist(); closeSheet(); render(); burst();
+  tgSendRaw(D.settings.tg.token, String(id), '✅ m4l7ki وصل شد').then(ok => toast(ok ? 'تلگرام فعال شد' : 'وصل شد ولی پیام تست نرفت')).catch(() => toast('اینترنت یا فیلترشکن رو چک کن'));
+}
+async function tgFindChat() {
+  const token = D.settings.tg.token; if (!token) { toast('اول تلگرام رو با رمز فعال کن'); return; }
+  toast('در حال پیدا کردن گروه…');
+  try {
+    const ups = await tgApi(token, 'getUpdates'), chats = new Map();
+    for (const u of ups) { const m = u.message || u.channel_post || u.my_chat_member; if (m && m.chat && m.chat.type !== 'private') chats.set(m.chat.id, m.chat.title || String(m.chat.id)); }
+    if (chats.size === 1) { tgUseChat([...chats.keys()][0]); return; }
+    if (chats.size > 1) { sheet('کدوم گروه؟', [...chats].map(([id, t]) => `<button class="btn ghost" data-a="tgpick" data-id="${id}">${esc(t)}</button>`).join('')); return; }
+    const me = await tgApi(token, 'getMe');
+    sheet('گروه پیدا نشد', `<p class="hint">توی گروهت این پیام رو بفرست، بعد دکمهٔ زیر رو بزن:</p><p dir="ltr" style="text-align:center;user-select:all">/start@${esc(me.username)}</p><button class="btn" data-a="tgfind">پیدا کن</button><button class="btn ghost" data-a="eclose">بستن</button>`);
+  } catch (e) { toast('تلگرام جواب نداد؛ فیلترشکن رو روشن کن و دوباره بزن'); }
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  if (b.dataset.a === 'tgunlock') tgUnlock();
+  else if (b.dataset.a === 'tgfind') tgFindChat();
+  else if (b.dataset.a === 'tgpick') tgUseChat(b.dataset.id);
+});
 
 /* ---------- splash ---------- */
 function splash() {
