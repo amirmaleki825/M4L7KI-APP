@@ -633,16 +633,15 @@ function tgCard() {
   if (t.token && t.chat) return head + `<p class="hint">🔒 وصل و قفل شده. توکن و آیدی گروه نشون داده نمی‌شن.</p>
     <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${t.on ? 'checked' : ''} data-a="tgtoggle"></div>
     <div class="line"><button class="btn ghost sm" data-a="tgtest">تست ارسال</button>${off}</div></div>`;
-  if (t.token) return head + `<p class="hint">رمز درست بود 🔒 حالا گروه رو پیدا کن.</p><div class="line"><button class="btn" data-a="tgfind">پیدا کردن گروه</button>${off}</div></div>`;
-  return head + `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" type="password" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>
-    <details><summary class="hint">ورود دستی توکن</summary>
-    <div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
-    <div class="field"><label for="tgchat">آیدی عددی چت/کانال</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
-    <button class="btn ghost sm" data-a="tgsave">ذخیره</button></details></div>`;
+  if (t.token) return head + `<p class="hint">توکن ذخیره شد 🔒 حالا گروه رو پیدا کن.</p><div class="line"><button class="btn" data-a="tgfind">پیدا کردن گروه</button>${off}</div></div>`;
+  return head + `<div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
+    <div class="field"><label for="tgchat">آیدی عددی گروه (خالی بذاری، خودش پیدا می‌کنه)</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
+    <button class="btn" data-a="tgsave">ذخیره و اتصال</button></div>`;
 }
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
   return head(m) + `
+  ${licCard()}
   <div class="card"><h2>عکس پروفایل</h2><div class="line"><img class="av big" src="${avatar()}" alt=""><button class="btn ghost sm" data-a="avpick">انتخاب عکس</button>${s.avatar ? '<button class="btn danger sm" data-a="avreset">برگرداندن عکس اصلی</button>' : ''}</div><input id="avf" type="file" accept="image/*" hidden></div>
   <div class="card"><h2>واریزی و چرخهٔ ماهانه</h2>
     <div class="field"><label for="nm">اسمی که باهات صدا بزنم</label><input id="nm" value="${esc(s.name || '')}"></div>
@@ -1537,8 +1536,8 @@ document.addEventListener('click', ev => {
   else if (b.dataset.a === 'notifoff') { (D.settings.notif = D.settings.notif || {}).on = false; persist(); syncNative(); render(); }
   else if (b.dataset.a === 'tgsave') {
     const t = $('#tgtoken').value.trim(), c = $('#tgchat').value.trim();
-    if (!t || !c) { toast('توکن و آیدی هر دو لازمه'); return; }
-    D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: true }; persist(); render(); toast('ذخیره و قفل شد');
+    if (!t) { toast('توکن ربات رو وارد کن'); return; }
+    D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: !!c }; persist(); render(); if (c) toast('ذخیره و قفل شد'); else tgFindChat();
   }
   else if (b.dataset.a === 'tgtoggle') { D.settings.tg.on = b.checked; persist(); render(); if (b.checked) tgFlush(); }
   else if (b.dataset.a === 'tgtest') {
@@ -1967,8 +1966,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', ev => { if (ev.target.id === 'gq') $('#gres').innerHTML = searchAll(ev.target.value); });
 
-/* ---------- فعال‌سازی تلگرام با رمز (توکن فقط رمزگذاری‌شده اینجاست) ---------- */
-function tgVault() { return {"salt":"6paJAr2oYcAF3o1w20Xogg==","iv":"52Iyyoy7mIg/RhWn","data":"n0JmvRxAIzc/VDqIhx3j0K1T+4HOVi9CmYY21wYEnnfEKOhgf3kfA+rVgiv6iqCKWL/AVm9LVkqECKNz5Bc70y2GJxJxEg=="}; }
+/* ---------- اتصال تلگرام ---------- */
 async function tgApi(token, method) {
   const send = window.CapacitorWebFetch || window.fetch.bind(window);
   const r = await send('https://api.telegram.org/bot' + token + '/' + method, { cache: 'no-store', credentials: 'omit' });
@@ -1976,20 +1974,12 @@ async function tgApi(token, method) {
   if (!j || !j.ok) throw new Error((j && j.description) || 'telegram');
   return j.result;
 }
-async function tgUnlock() {
-  const pass = ($('#tgpass').value || '').trim().toLowerCase();
-  if (!pass) { toast('رمز رو وارد کن'); return; }
-  let token;
-  try { token = (await decryptBackup(tgVault(), pass)).t; } catch (e) { toast('رمز اشتباهه'); return; }
-  D.settings.tg.token = token; persist(); render();
-  tgFindChat();
-}
 function tgUseChat(id) {
   D.settings.tg.chat = String(id); D.settings.tg.on = true; persist(); closeSheet(); render(); burst();
   tgSendRaw(D.settings.tg.token, String(id), '✅ m4l7ki وصل شد').then(ok => toast(ok ? 'تلگرام فعال شد' : 'وصل شد ولی پیام تست نرفت')).catch(() => toast('اینترنت یا فیلترشکن رو چک کن'));
 }
 async function tgFindChat() {
-  const token = D.settings.tg.token; if (!token) { toast('اول تلگرام رو با رمز فعال کن'); return; }
+  const token = D.settings.tg.token; if (!token) { toast('اول توکن ربات رو ذخیره کن'); return; }
   toast('در حال پیدا کردن گروه…');
   try {
     const ups = await tgApi(token, 'getUpdates'), chats = new Map();
@@ -2002,10 +1992,131 @@ async function tgFindChat() {
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
-  if (b.dataset.a === 'tgunlock') tgUnlock();
-  else if (b.dataset.a === 'tgfind') tgFindChat();
+  if (b.dataset.a === 'tgfind') tgFindChat();
   else if (b.dataset.a === 'tgoff') twoStep('tgoff', b, 'مطمئنی؟', () => { D.settings.tg = { token: '', chat: '', on: false }; tgQueueSet([]); persist(); render(); toast('قطع شد'); });
   else if (b.dataset.a === 'tgpick') tgUseChat(b.dataset.id);
+});
+
+/* ---------- فعال‌سازی و اشتراک (بدون سرور) ---------- */
+function licPub() { return {"kty":"EC","crv":"P-256","x":"Tp2ZHLRZU3MzKriJUFJe5lPYz9OJi0y93UW6s7a9xEI","y":"VQ2EplovcI06jMzy4VqfK5egABrrv27jfEpB-Bop-90"}; }
+function licVault() { return {"salt":"Y0V0u25NCuckVBevqExqHw==","iv":"ZmiMTPuuHJVhxiRw","data":"iNJIvUKWlf5INCatW2tvY84tKXuU71nj33TjY0DAYoTPqdfdmRwPI9eR5bUhbv2XjgJzQCoYLevLi2ee2R3TOmHmV64I6K7cR4hw8eoxet+s2dVLql+UsAmvQe+9wMjc9vKxvbMSe8ppRmBZN2dTBbq5CHjeEPjLlIX8WKLXNQwl9zXa2kagN1oHM0/Pn197xKvD0Xt4vybgj6R6/e8LXo9a5CS8Z7s6iY9CJxqp7lKxEX96k7Qj93jYHGzlJdelazSlZvNqu7zaXafITThODcr8ZHT9xz0XGZ2ImGUI"}; }
+function licDurs() { return [[30, '۳۰ دقیقه'], [60, '۱ ساعت'], [1440, '۲۴ ساعت'], [10080, '۱ هفته'], [43200, '۱ ماه'], [129600, '۳ ماه'], [525600, '۱ سال'], [0, 'دائمی']]; }
+const LICKEY = 'm4l7ki.lic', ADMKEY = 'm4l7ki.adm';
+var LIC = null, admKey = null, lockShown = false;
+function licSave() { try { localStorage.setItem(LICKEY, JSON.stringify(LIC)); } catch (e) {} }
+function licInit() {
+  try { LIC = JSON.parse(localStorage.getItem(LICKEY) || 'null'); } catch (e) { LIC = null; }
+  if (!LIC || !LIC.id) {
+    const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(8));
+    const id = [...r].map(x => A[x % A.length]).join('');
+    /* کسی که از قبل داده داره (گوشی‌های خود صاحب برنامه) قفل نمی‌شه */
+    LIC = { id: id.slice(0, 4) + '-' + id.slice(4), owner: !!localStorage.getItem(KEY), until: 0, last: 0, used: [] };
+    licSave();
+  }
+  setInterval(licCheck, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) licCheck(); });
+}
+const licClockBad = () => !LIC.owner && Date.now() < LIC.last - 300000;
+function licOk() { return !!(LIC.owner || LIC.until === -1 || (LIC.until > Date.now() && !licClockBad())); }
+function licCheck() {
+  const now = Date.now();
+  if (now > LIC.last) { LIC.last = now; licSave(); }
+  const ok = licOk();
+  UI.locked = !ok;
+  if (!ok && !lockShown) { closeSheet(); lockScreen(); }
+  else if (ok && lockShown) { lockShown = false; const l = $('#lock'); l.hidden = true; l.innerHTML = ''; }
+}
+function licLeft() {
+  if (LIC.owner) return 'مالک برنامه (بدون محدودیت)';
+  if (LIC.until === -1) return 'دائمی';
+  const m = Math.max(0, Math.ceil((LIC.until - Date.now()) / 60000));
+  return m >= 2880 ? `${fmt(Math.floor(m / 1440))} روز مونده` : m >= 60 ? `${fmt(Math.floor(m / 60))} ساعت و ${fmt(m % 60)} دقیقه مونده` : `${fmt(m)} دقیقه مونده`;
+}
+function lockScreen() {
+  lockShown = true; admKey = null;
+  const l = $('#lock'); l.hidden = false;
+  const why = licClockBad() ? 'ساعت گوشی عقب رفته. ساعت رو درست کن یا کد جدید بگیر.' : LIC.until ? 'زمان استفاده‌ات تموم شد. اطلاعاتت محفوظه.' : 'برای شروع، کد فعال‌سازی لازمه.';
+  l.innerHTML = `<div class="gate"><img src="logo.png" alt=""><h2>${why}</h2>
+    <p class="hint">این «کد دستگاه» رو برای فروشنده بفرست:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
+    <textarea id="lickey" rows="3" dir="ltr" placeholder="کد فعال‌سازی رو اینجا پیست کن"></textarea>
+    <button class="btn" data-a="licgo">فعال‌سازی</button><button class="lnk adm" data-a="admin">مدیریت</button></div>`;
+}
+const u64 = u8 => b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const un64 = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+function licApply(min) {
+  const now = Date.now();
+  LIC.last = now;
+  LIC.until = min === 0 ? -1 : Math.max(now, LIC.until > 0 ? LIC.until : 0) + min * 60000;
+  licSave(); licCheck(); render(); burst(); toast('فعال شد · ' + licLeft());
+}
+async function licRedeem(text) {
+  const m = String(text || '').replace(/\s/g, '').match(/^M4\.([\w-]+)\.([\w-]+)$/);
+  if (!m) { toast('کد کامل نیست؛ دوباره کپی کن'); return; }
+  try {
+    const pub = await crypto.subtle.importKey('jwk', licPub(), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const data = un64(m[1]);
+    if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, un64(m[2]), data))) throw 0;
+    const p = JSON.parse(new TextDecoder().decode(data));
+    if (p.d !== LIC.id) { toast('این کد برای یه گوشی دیگه‌ست'); return; }
+    if ((LIC.used || []).includes(p.i)) { toast('این کد قبلاً استفاده شده'); return; }
+    (LIC.used = LIC.used || []).push(p.i);
+    licApply(p.m);
+  } catch (e) { toast('کد معتبر نیست'); }
+}
+async function licSign(device, min) {
+  const data = new TextEncoder().encode(JSON.stringify({ d: device, m: min, i: uid() }));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, admKey, data);
+  return 'M4.' + u64(data) + '.' + u64(new Uint8Array(sig));
+}
+/* ---------- پنل مدیریت ---------- */
+function admBox(html) {
+  const box = lockShown ? $('#lock') : $('#sheet'); box.hidden = false;
+  box.innerHTML = `<div class="panel">${html}<button class="btn ghost" data-a="admclose">بستن</button></div>`;
+}
+function admLogin() {
+  admKey = null;
+  admBox('<h2>پنل مدیریت</h2>' + fld('admpw', 'رمز مدیریت', 'type="password" autocomplete="off" autocapitalize="off" dir="ltr"') + '<button class="btn" data-a="admin-ok">ورود</button>');
+}
+function admList() { try { return JSON.parse(localStorage.getItem(ADMKEY) || '[]'); } catch (e) { return []; } }
+function admPanel() {
+  const opts = licDurs().map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  const list = admList().slice().reverse().slice(0, 40);
+  admBox(`<h2>پنل مدیریت</h2>
+    <h3>ساخت کد برای مشتری</h3>${fld('a-name', 'اسم مشتری')}${fld('a-dev', 'کد دستگاهش', 'dir="ltr" autocapitalize="characters" placeholder="XXXX-XXXX"')}
+    <div class="field"><label for="a-dur">مدت</label><select id="a-dur">${opts}</select></div><button class="btn" data-a="admcode">ساخت کد</button><div id="a-out"></div>
+    <h3>همین گوشی</h3><div class="field"><label for="a-here">مدت</label><select id="a-here">${opts}</select></div>
+    <div class="line"><button class="btn ghost" data-a="admhere">فعال‌سازی همین گوشی</button><button class="btn ghost" data-a="admowner">این گوشی مال خودمه</button></div>
+    <h3>کدهای ساخته‌شده</h3>${list.length ? list.map(x => `<div class="ob"><div class="main"><b>${esc(x.n || 'بی‌نام')}</b><span class="sub"><bdi>${esc(x.d)}</bdi> · ${(licDurs().find(v => v[0] === x.m) || [0, ''])[1]} · ${fmtDay(new Date(x.ts))}</span></div></div>`).join('') : '<p class="hint">هنوز کدی نساختی.</p>'}`);
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('کپی شد'); } catch (e) { toast('کپی نشد؛ دستی انتخابش کن'); } }
+function licCard() {
+  if (LIC.owner) return '<div class="card"><h2>پنل مدیریت</h2><button class="btn ghost" data-a="admin">ورود به پنل (ساخت کد برای مشتری)</button></div>';
+  return `<div class="card"><h2>اعتبار برنامه</h2><p class="hint">${licLeft()}</p><p class="hint">کد دستگاه:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
+    <textarea id="lickey2" rows="2" dir="ltr" placeholder="کد تمدید"></textarea><div class="line"><button class="btn" data-a="licgo2">تمدید</button><button class="lnk adm" data-a="admin">مدیریت</button></div></div>`;
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a;
+  if (a === 'copyid') copyText(LIC.id);
+  else if (a === 'licgo') licRedeem($('#lickey').value);
+  else if (a === 'licgo2') licRedeem($('#lickey2').value);
+  else if (a === 'admin') admLogin();
+  else if (a === 'admin-ok') {
+    try { const jwk = await decryptBackup(licVault(), $('#admpw').value.trim().toLowerCase()); admKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']); admPanel(); }
+    catch (e) { toast('رمز اشتباهه'); }
+  }
+  else if (a === 'admclose') { admKey = null; if (lockShown) lockScreen(); else closeSheet(); }
+  else if (a === 'admcode' && admKey) {
+    const d = norm($('#a-dev').value).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (d.length !== 8) { toast('کد دستگاه ۸ حرفه'); return; }
+    const dev = d.slice(0, 4) + '-' + d.slice(4), min = +$('#a-dur').value, code = await licSign(dev, min);
+    const list = admList(); list.push({ n: $('#a-name').value.trim().slice(0, 40), d: dev, m: min, ts: Date.now() });
+    try { localStorage.setItem(ADMKEY, JSON.stringify(list.slice(-500))); } catch (e) {}
+    $('#a-out').innerHTML = `<textarea id="a-code" rows="4" dir="ltr" readonly>${code}</textarea><button class="btn" data-a="admcopy">کپی کد</button>`;
+  }
+  else if (a === 'admcopy') copyText($('#a-code').value);
+  else if (a === 'admhere' && admKey) { const min = +$('#a-here').value; admKey = null; if (!lockShown) closeSheet(); LIC.owner = false; LIC.until = 0; licApply(min); }
+  else if (a === 'admowner' && admKey) { admKey = null; if (!lockShown) closeSheet(); LIC.owner = true; licSave(); licCheck(); render(); toast('این گوشی مالک شد'); }
 });
 
 /* ---------- splash ---------- */
@@ -2024,8 +2135,10 @@ function splash() {
 /* ---------- boot ---------- */
 splash();
 load();
+licInit();
 migrateDebts();
 render();
+licCheck();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (new URLSearchParams(location.search).get('voice') === '1') setTimeout(() => { if (!UI.locked) listen(); }, 500);
 (function bootExtra() {

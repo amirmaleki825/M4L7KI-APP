@@ -347,3 +347,16 @@ a.btn{text-decoration:none;display:inline-block}
 .cnt b{font-size:24px;color:var(--gold2)}
 .cnt.near{border-color:var(--warn)}
 @media (prefers-reduced-motion:reduce){.cnt{animation:none!important}}
+
+/* قفل و فعال‌سازی */
+#lock{background:radial-gradient(circle at 50% 20%,#1c180c,#0A0A0B 65%);z-index:50;align-items:center;overflow-y:auto}
+#lock[hidden]{display:none}
+.gate{width:100%;max-width:420px;padding:24px 20px;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center;animation:rise .5s backwards}
+.gate img{width:92px;border-radius:22px;animation:icoshine 3s ease-in-out infinite}
+.gate h2{font-size:15px;margin:0}
+.gate textarea,.panel textarea,.card textarea#lickey2{width:100%}
+.gate .btn{width:100%}
+.devid{background:var(--s2);border:1px dashed var(--gold);border-radius:14px;padding:10px 20px;font-size:22px;font-weight:800;letter-spacing:3px;color:var(--gold2)}
+.lnk.adm{background:none;border:0;color:var(--mut);font-size:11px}
+.panel h3{margin:10px 0 0;font-size:12px;color:var(--gold)}
+.panel>*{flex-shrink:0}
