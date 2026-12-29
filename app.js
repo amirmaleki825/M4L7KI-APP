@@ -383,8 +383,20 @@ function tgPush(text) {
   const q = tgQueueGet(); q.push({ id: uid(), text, ts: Date.now() }); tgQueueSet(q);
   tgFlush();
 }
-let tgFlushing = false;
+let tgFlushing = false, tgErr = '';
+function tgWhy() {
+  if (tgIsRelay()) return /revoked/.test(tgErr) ? 'اتصال قطع شده؛ از ربات کد جدید بگیر' : /limit/.test(tgErr) ? 'سقف پیام امروز پر شده' : 'وصل نشد؛ اینترنت رو چک کن (با و بدون فیلترشکن امتحان کن)';
+  if (tgErr === 'public') return 'این گروه عمومیه؛ تراکنش‌ها اونجا فرستاده نمی‌شن';
+  if (/chat not found|not a member|kicked|forbidden/i.test(tgErr)) return 'ربات عضو گروه تراکنش نیست. اضافه‌اش کن.';
+  if (/unauthorized|not found/i.test(tgErr)) return 'توکن ربات درست نیست';
+  if (/not enough rights|admin/i.test(tgErr)) return 'ربات اجازهٔ پیام دادن تو گروه نداره؛ ادمینش کن';
+  if (!tgErr || tgErr === 'net') return 'به تلگرام وصل نشد؛ فیلترشکن رو روشن کن';
+  return 'تلگرام: ' + tgErr;
+}
 async function tgSendRaw(token, chat, text) {
+  if (String(chat) === PUBLIC_CHAT) { tgErr = 'public'; return false; }
+  tgErr = '';
+  if (token.startsWith('relay:')) return tgRelay(token.slice(6), chat, text);
   const url = 'https://api.telegram.org/bot' + token + '/sendMessage';
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 10000);
   try {
@@ -396,9 +408,28 @@ async function tgSendRaw(token, chat, text) {
     const data = await r.json().catch(() => null);
     const moved = data && data.parameters && data.parameters.migrate_to_chat_id;
     if (moved && D.settings.tg.chat === String(chat)) { D.settings.tg.chat = String(moved); persist(); return tgSendRaw(token, String(moved), text); }
+    tgErr = data && !data.ok ? String(data.description || 'error') : data ? '' : 'net';
     return !!(data && data.ok);
   } finally { clearTimeout(to); }
 }
+/* کاربر ربات نمی‌سازه: گزارش از سرور ربات m4l7ki به چت خودش می‌ره */
+async function tgRelay(dep, key, text) {
+  const send = window.CapacitorWebFetch || window.fetch.bind(window);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await send('https://script.google.com/macros/s/' + dep + '/exec', { method: 'POST', signal: ac.signal, cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: key, t: text }) });
+    const data = await r.json().catch(() => null);
+    tgErr = data && !data.ok ? String(data.description || 'error') : data ? '' : 'net';
+    return !!(data && data.ok);
+  } finally { clearTimeout(to); }
+}
+function tgConnect(code) {
+  const m = String(code || '').replace(/\s/g, '').match(/^T1\.([\w-]{20,110})\.([a-f0-9]{32})$/);
+  if (!m) return toast('کد اتصال کامل نیست؛ از ربات دوباره کپی کن');
+  D.settings.tg = { token: 'relay:' + m[1], chat: m[2], on: true }; tgQueueSet([]); persist(); closeSheet(); render(); burst();
+  tgSendRaw(D.settings.tg.token, m[2], '✅ برنامهٔ m4l7ki وصل شد؛ گزارش‌ها از این به بعد همین‌جا میان.').then(ok => toast(ok ? 'وصل شد ✅' : tgWhy())).catch(() => toast('وصل نشد؛ اینترنت رو چک کن'));
+}
+const tgIsRelay = () => !!D.settings.tg && String(D.settings.tg.token).startsWith('relay:');
 async function tgFlush() {
   const s = D.settings.tg;
   if (tgFlushing || !s || !s.on || !s.token || !s.chat) return;
@@ -639,16 +670,21 @@ function viewReport(m) {
 function tgCard() {
   const t = D.settings.tg, head = '<div class="card"><h2>سینک خودکار با تلگرام</h2>';
   const off = '<button class="btn danger sm" data-a="tgoff">قطع اتصال</button>';
-  if (t.token && t.chat) return head + `<p class="hint">🔒 وصل و قفل شده. توکن و آیدی گروه نشون داده نمی‌شن.</p>
+  if (t.token && t.chat && tgIsRelay()) return head + `<p class="hint">📲 گزارش‌ها میره تو چت خودت با ربات M4L7KI. از سرور ربات رد می‌شه و ذخیره نمی‌شه.</p>
     <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${t.on ? 'checked' : ''} data-a="tgtoggle"></div>
     <div class="line"><button class="btn ghost sm" data-a="tgtest">تست ارسال</button>${off}</div></div>`;
+  if (t.token && t.chat) return head + `<p class="hint">🔒 وصل و قفل شده. توکن و آیدی گروه نشون داده نمی‌شن.</p>
+    <div class="sw"><label for="tgon">ارسال خودکار هر ثبت فعال باشه</label><input id="tgon" type="checkbox" ${t.on ? 'checked' : ''} data-a="tgtoggle"></div>
+    <div class="line"><button class="btn ghost sm" data-a="tgtest">تست ارسال</button>${off}</div>
+    <details><summary class="hint">تغییر گروه تراکنش</summary>${fld('tgnew', 'آیدی عددی گروه (ربات بهت می‌گه)', 'dir="ltr"')}<button class="btn ghost sm" data-a="tgchg">ذخیرهٔ گروه</button></details></div>`;
   if (t.token) return head + `<p class="hint">توکن ذخیره شد 🔒 حالا گروه رو پیدا کن.</p><div class="line"><button class="btn" data-a="tgfind">پیدا کردن گروه</button>${off}</div></div>`;
-  const manual = `<div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
-    <div class="field"><label for="tgchat">آیدی عددی گروه (خالی بذاری، خودش پیدا می‌کنه)</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
+  const manual = `<p class="hint">گزارش‌هات فقط به ربات خودت می‌ره: تو <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a> دستور <b dir="ltr">/newbot</b> رو بزن، توکنی که می‌ده رو اینجا پیست کن و «ذخیره» رو بزن.</p><div class="field"><label for="tgtoken">توکن ربات</label><input id="tgtoken" type="password" placeholder="از BotFather"></div>
+    <div class="field"><label for="tgchat">آیدی عددی (خالی بذار، خودش پیدا می‌کنه)</label><input id="tgchat" placeholder="مثلاً -1001234567890"></div>
     <button class="btn ghost" data-a="tgsave">ذخیره و اتصال</button>`;
-  if (!LIC.owner) return head + manual + '</div>';
+  const easy = `<p class="hint">آسون‌ترین راه: تو ربات M4L7KI دکمهٔ «📲 گزارش‌ها تو تلگرام من» رو بزن و کدی که می‌ده رو اینجا پیست کن. گزارش‌ها از سرور ربات رد می‌شه و ذخیره نمی‌شه.</p>${fld('tgcode', 'کد اتصال', 'dir="ltr" autocomplete="off" placeholder="T1...."')}<button class="btn" data-a="tgjoin">اتصال</button>`;
+  if (!LIC.owner) return head + easy + `<details><summary class="hint">با ربات خودم</summary>${manual}</details></div>`;
   return head + `<div class="field"><label for="tgpass">رمز فعال‌سازی</label><input id="tgpass" type="password" autocomplete="off" autocapitalize="off" dir="ltr"></div><button class="btn" data-a="tgunlock">فعال‌سازی تلگرام</button>
-    <details><summary class="hint">ورود دستی توکن</summary>${manual}</details></div>`;
+    <details><summary class="hint">ورود دستی توکن</summary>${manual}</details><details><summary class="hint">اتصال با کد ربات</summary>${easy}</details></div>`;
 }
 function viewSettings(m) {
   const s = D.settings, total = sumPct();
@@ -667,6 +703,7 @@ function viewSettings(m) {
     <button class="btn" data-a="savepct">ذخیرهٔ سهم‌ها</button></div>
   <div class="card"><h2>روال ثابت روزانه</h2><textarea id="routine-text" rows="8">${esc(D.plan.routine.map(r => r[0] + ' ' + r[1]).join('\n'))}</textarea><p class="hint">هر خط: ساعت و عنوان، مثل ۰۷:۰۰ ورزش</p><button class="btn" data-a="saveroutine">ذخیرهٔ روال</button></div>
   <div class="card"><h2>ویجت‌های داشبورد</h2>${widgetList().map(([id, on], i, arr) => `<div class="sw"><label><input type="checkbox" ${on ? 'checked' : ''} data-a="wtog" data-id="${id}"> ${WIDGETS[id]}</label><span class="line" style="gap:6px"><button class="ib" style="width:34px;height:34px" data-a="wup" data-id="${id}" ${i === 0 ? 'disabled' : ''} aria-label="بالا">↑</button><button class="ib" style="width:34px;height:34px" data-a="wdn" data-id="${id}" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="پایین">↓</button></span></div>`).join('')}<p class="hint">ویجت‌ها داخل برنامه‌ان. ویجت روی صفحهٔ اصلی گوشی فقط با برنامهٔ اندرویدی واقعی ممکنه.</p></div>
+  ${toolsCard()}
   <div class="card"><h2>جستجو</h2><button class="btn ghost" data-a="search">جستجو در خرج‌ها، کارها، قسط‌ها و…</button></div>
   <div class="card"><h2>اعلان‌ها</h2>${!notifSupported() ? '<p class="hint">این مرورگر اعلان رو پشتیبانی نمی‌کنه.</p>' : ((s.notif || {}).on && canNotify() ? `<div class="line"><div class="field" style="flex:1"><label for="nbrief">ساعت خلاصهٔ صبح</label><input id="nbrief" type="time" value="${(s.notif || {}).brief || '08:00'}"></div><div class="field" style="flex:1"><label for="nmin">یادآوری کار چند دقیقه قبل</label><input id="nmin" inputmode="numeric" value="${(s.notif || {}).taskMin || 10}"></div></div><div class="line"><button class="btn" data-a="notifsave">ذخیره</button><button class="btn ghost sm" data-a="notiftest">امتحان</button><button class="btn danger sm" data-a="notifoff">خاموش</button></div>` : '<button class="btn" data-a="notifon">فعال کردن اعلان‌ها</button>')}<p class="hint">خلاصهٔ صبح و یادآوری کارها وقتی برنامه باز یا نصب‌شده باشه کار می‌کنن. وقتی برنامه کاملاً بسته‌ست، رسیدن اعلان به سیستم گوشی بستگی داره.</p></div>
   ${tgCard()}
@@ -769,7 +806,7 @@ document.addEventListener('click', ev => {
   else if (a === 'vr') { s.voiceReply = b.checked; persist(); }
 
 
-  else if (a === 'exjson') download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify({ ...D, settings: { ...D.settings, tg: { token: '', chat: '', on: false } } }, null, 1));
+  else if (a === 'exjson') download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify({ ...D, x: xExport(true), settings: { ...D.settings, tg: { token: '', chat: '', on: false } } }, null, 1));
   else if (a === 'excsv') {
     const rows = [['تاریخ', 'ساعت', 'نوع', 'دسته', 'مبلغ', 'توضیح']].concat([...D.entries].sort((x, y) => x.ts - y.ts).map(e => {
       const d = new Date(e.ts), j = jal(d);
@@ -793,7 +830,7 @@ function restoreData(r) {
     D.entries.sort((a, b) => a.ts - b.ts);
     if (r.plan) D.plan = cleanPlan(r.plan);
     if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) { const keep = D.settings.tg; D.settings = cleanSettings(r.settings); if (!D.settings.tg.token) D.settings.tg = keep; }
-    csCache.clear(); migrateDebts(); persist(); render(); toast('بازیابی شد');
+    csCache.clear(); if (r.x) xRestore(r.x); migrateDebts(); persist(); render(); toast('بازیابی شد');
   } catch (e) { toast('فایل پشتیبان معتبر نیست'); }
 }
 document.addEventListener('change', ev => {
@@ -1555,10 +1592,17 @@ document.addEventListener('click', ev => {
     D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: !!c }; persist(); render(); if (c) toast('ذخیره و قفل شد'); else tgFindChat();
   }
   else if (b.dataset.a === 'tgtoggle') { D.settings.tg.on = b.checked; persist(); render(); if (b.checked) tgFlush(); }
+  else if (b.dataset.a === 'tgjoin') tgConnect($('#tgcode').value);
+  else if (b.dataset.a === 'tgchg') {
+    const c = norm($('#tgnew').value).replace(/\s/g, '');
+    if (!/^-\d{6,20}$/.test(c)) toast('آیدی گروه با - شروع می‌شه');
+    else if (c === PUBLIC_CHAT) toast('این گروه عمومیه؛ انتخابش نکن');
+    else tgUseChat(c);
+  }
   else if (b.dataset.a === 'tgtest') {
     const s = D.settings.tg;
     if (!s.token || !s.chat) { toast('اول توکن و آیدی چت رو وارد و ذخیره کن'); }
-    else { toast('در حال ارسال…'); tgSendRaw(s.token, s.chat, '✅ تست اتصال m4l7ki').then(ok => toast(ok ? 'ارسال شد، کانال رو چک کن' : 'ارسال نشد؛ توکن/آیدی یا اینترنت رو چک کن')); }
+    else { toast('در حال ارسال…'); tgErr = ''; tgSendRaw(s.token, s.chat, '✅ تست اتصال m4l7ki').then(ok => { toast(ok ? 'ارسال شد، گروه رو چک کن ✅' : tgWhy()); if (ok) tgFlush(); }).catch(() => toast('به تلگرام وصل نشد؛ فیلترشکن رو روشن کن')); }
   }
   else if (b.dataset.a === 'notifsave') { const s = D.settings.notif || (D.settings.notif = {}); s.brief = $('#nbrief').value || '08:00'; s.taskMin = Math.min(120, Math.max(1, intOf($('#nmin').value) || 10)); persist(); toast('ذخیره شد'); }
   else if (b.dataset.a === 'notiftest') showNotif('m4l7ki', briefText(briefData()), 'test');
@@ -1605,7 +1649,7 @@ function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
   const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount, night: widgetNight };
   const on = widgetList().filter(x => x[1] && (x[0] !== 'night' || new Date().getHours() >= 19 || new Date().getHours() < 3));
-  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>');
+  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() + toolsCard() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>') + (on.some(x => x[0] === 'today') ? '' : toolsCard());
 }
 function viewMoney(m) {
   const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['cards', 'کارت‌ها'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
@@ -1762,7 +1806,7 @@ async function cryptoKey(pass, salt) {
 }
 async function encryptBackup(pass) {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(pass, salt), new TextEncoder().encode(JSON.stringify(D)));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(pass, salt), new TextEncoder().encode(JSON.stringify({ ...D, x: xExport() })));
   return JSON.stringify({ m4l7ki: 'enc', v: 1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) });
 }
 async function decryptBackup(o, pass) {
@@ -1770,6 +1814,7 @@ async function decryptBackup(o, pass) {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 async function tgSendFile(name, text) {
+  if (tgIsRelay()) { toast('تو این حالت فایل فرستاده نمی‌شه؛ پشتیبان رو دانلود کن'); return false; }
   const t = D.settings.tg, fd = new FormData();
   fd.append('chat_id', t.chat); fd.append('caption', '🔐 پشتیبان رمزدار m4l7ki');
   fd.append('document', new Blob([text], { type: 'application/json' }), name);
@@ -1858,7 +1903,7 @@ document.addEventListener('click', ev => {
   }
   else if (a === 'debtdel') twoStep('debtdel' + id, b, 'حذف؟', () => { D.plan.debts = D.plan.debts.filter(x => x.id !== id); persist(); render(); });
   else if (a === 'encsave') passSheet('save');
-  else if (a === 'enctg') { const t = D.settings.tg; if (!t.token || !t.chat) toast('اول توکن و آیدی تلگرام رو ذخیره کن'); else passSheet('tg'); }
+  else if (a === 'enctg') { const t = D.settings.tg; if (!t.token || !t.chat) toast('اول توکن و آیدی تلگرام رو ذخیره کن'); else if (tgIsRelay()) toast('تو این حالت فایل فرستاده نمی‌شه؛ پشتیبان رو دانلود کن'); else passSheet('tg'); }
   else if (a === 'pwok') passDone(b.dataset.mode);
 });
 
@@ -1913,10 +1958,12 @@ async function openNews(i) {
   else st.textContent = n.d ? 'متن کامل دریافت نشد؛ «ادامه در سایت» رو بزن.' : 'متن خبر دریافت نشد؛ «ادامه در سایت» رو بزن.';
 }
 /* ---------- جستجوی سراسری ---------- */
-function searchNorm(s) { return norm(s).replace(/[آأإ]/g, 'ا').toLowerCase(); }
+function searchNorm(s) { return norm(s).replace(/[آأإ]/g, 'ا').replace(/ة/g, 'ه').toLowerCase(); }
+function near1(a, b) { if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, e = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++e > 1) return false; if (a.length >= b.length) i++; if (b.length >= a.length) j++; } return e + (a.length - i) + (b.length - j) <= 1; }
+function fuzzyHas(s, k) { const t = searchNorm(s); if (t.includes(k)) return true; const words = t.split(' '); return k.split(' ').every(w => t.includes(w) || (w.length >= 4 && !/\d/.test(w) && words.some(x => near1(x, w) || near1(x.slice(0, w.length), w)))); }
 function searchAll(q) {
   const k = searchNorm(q); if (k.length < 2) return '<div class="empty">حداقل دو حرف بنویس.</div>';
-  const has = s => searchNorm(s).includes(k), out = [];
+  const has = s => fuzzyHas(s, k), out = [];
   const add = (kind, title, sub) => out.push(`<div class="ob"><div class="main"><b>${esc(title)}</b><span class="sub">${kind}${sub ? ' · ' + sub : ''}</span></div></div>`);
   [...D.entries].reverse().filter(e => has((e.note || '') + ' ' + catName(e.cat) + ' ' + e.amt)).slice(0, 15).forEach(e => add(e.type === 'in' ? 'واریزی' : 'خرج', e.note || catName(e.cat), fmt(e.amt) + ' · ' + fmtDay(new Date(e.ts))));
   D.plan.tasks.filter(t => has(t.title)).slice(-10).forEach(t => add('کار', t.title, fmtDay(keyDate(t.date)) + (t.done ? ' · انجام شده' : '')));
@@ -1925,6 +1972,8 @@ function searchAll(q) {
   (D.plan.shop || []).filter(s => has(s.name || s.title || s.text || '')).slice(-8).forEach(s => add('لیست خرید', s.name || s.title || s.text, ''));
   (D.plan.goals || []).filter(g => has(g.title)).forEach(g => add('هدف', g.title, fmt(g.saved) + ' از ' + fmt(g.target)));
   (D.plan.events || []).filter(e => has(e.title)).forEach(e => add('روزشمار', e.title, fmtDay(keyDate(e.date))));
+  X.journal.filter(j => has(j.t)).slice(-8).forEach(j => add('دفتر سیاه', j.t.slice(0, 60), fmtDay(new Date(j.ts))));
+  Object.keys(XL).forEach(key => xList(key).filter(i => has((i.t || '') + ' ' + (i.s || ''))).slice(-6).forEach(i => add(XL[key].n, i.t || '', '')));
   return out.join('') || '<div class="empty">چیزی پیدا نشد.</div>';
 }
 function searchSheet() {
@@ -1941,7 +1990,7 @@ function widgetGoals() {
   return `<div class="card"><h2>هدف‌های پس‌انداز <button class="lnk" data-a="goalnew">＋ هدف</button></h2>${l.length ? l.map(goalRow).join('') : '<div class="empty">مثلاً «گوشی جدید» رو اضافه کن و پیشرفتش رو ببین.</div>'}</div>`;
 }
 /* ---------- روزشمار ---------- */
-function daysTo(key) { return Math.round((keyDate(key) - noon(new Date())) / DAY); }
+function xDaysTo(key) { return Math.round((keyDate(key) - noon(new Date())) / DAY); }
 function jalToKey(text) {
   const m = norm(text).replace(/\s/g, '').match(/^(?:(1[34]\d\d)[\/\-.])?(\d{1,2})[\/\-.](\d{1,2})$/);
   if (!m) return '';
@@ -1950,8 +1999,8 @@ function jalToKey(text) {
   return '';
 }
 function widgetCount() {
-  const l = (D.plan.events || []).filter(e => daysTo(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date));
-  return `<div class="card"><h2>روزشمار <button class="lnk" data-a="evnew">＋ مناسبت</button></h2>${l.length ? `<div class="counts">${l.slice(0, 6).map(e => { const n = daysTo(e.date); return `<button class="cnt ${n <= 3 ? 'near' : ''}" data-a="evdel" data-id="${e.id}"><b class="num">${n ? fmt(n) : '🎉'}</b><span>${n ? 'روز تا' : 'امروز'} ${esc(e.title)}</span></button>`; }).join('')}</div>` : '<div class="empty">تولد، امتحان، سفر… اضافه کن تا روزها رو بشماره.</div>'}</div>`;
+  const l = (D.plan.events || []).filter(e => xDaysTo(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date));
+  return `<div class="card"><h2>روزشمار <button class="lnk" data-a="evnew">＋ مناسبت</button></h2>${l.length ? `<div class="counts">${l.slice(0, 6).map(e => { const n = xDaysTo(e.date); return `<button class="cnt ${n <= 3 ? 'near' : ''}" data-a="evdel" data-id="${e.id}"><b class="num">${n ? fmt(n) : '🎉'}</b><span>${n ? 'روز تا' : 'امروز'} ${esc(e.title)}</span></button>`; }).join('')}</div>` : '<div class="empty">تولد، امتحان، سفر… اضافه کن تا روزها رو بشماره.</div>'}</div>`;
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
@@ -2006,11 +2055,11 @@ async function tgFindChat() {
   toast('در حال پیدا کردن گروه…');
   try {
     const ups = await tgApi(token, 'getUpdates'), chats = new Map();
-    for (const u of ups) { const m = u.message || u.channel_post || u.my_chat_member; if (m && m.chat && m.chat.type !== 'private') chats.set(m.chat.id, m.chat.title || String(m.chat.id)); }
+    for (const u of ups) { const m = u.message || u.channel_post || u.my_chat_member; if (m && m.chat && String(m.chat.id) !== PUBLIC_CHAT) chats.set(m.chat.id, m.chat.type === 'private' ? 'چت خودم با ربات' : m.chat.title || String(m.chat.id)); }
     if (chats.size === 1) { tgUseChat([...chats.keys()][0]); return; }
-    if (chats.size > 1) { sheet('کدوم گروه؟', [...chats].map(([id, t]) => `<button class="btn ghost" data-a="tgpick" data-id="${id}">${esc(t)}</button>`).join('')); return; }
+    if (chats.size > 1) { sheet('گزارش‌ها کجا بره؟', [...chats].map(([id, t]) => `<button class="btn ghost" data-a="tgpick" data-id="${id}">${esc(t)}</button>`).join('')); return; }
     const me = await tgApi(token, 'getMe');
-    sheet('گروه پیدا نشد', `<p class="hint">توی گروهت این پیام رو بفرست، بعد دکمهٔ زیر رو بزن:</p><p dir="ltr" style="text-align:center;user-select:all">/start@${esc(me.username)}</p><button class="btn" data-a="tgfind">پیدا کن</button><button class="btn ghost" data-a="eclose">بستن</button>`);
+    sheet('یه قدم مونده', `<p class="hint">ربات خودت رو باز کن و <b>Start</b> بزن (یا اگه گروه می‌خوای، ربات رو به گروهت اضافه کن و پیام زیر رو اونجا بفرست). بعد «پیدا کن» رو بزن.</p><p dir="ltr" style="text-align:center;user-select:all">/start@${esc(me.username)}</p><a class="btn ghost" href="https://t.me/${esc(me.username)}" target="_blank" rel="noopener">باز کردن ربات من</a><button class="btn" data-a="tgfind">پیدا کن</button><button class="btn ghost" data-a="eclose">بستن</button>`);
   } catch (e) { toast('تلگرام جواب نداد؛ فیلترشکن رو روشن کن و دوباره بزن'); }
 }
 document.addEventListener('click', ev => {
@@ -2081,6 +2130,7 @@ async function licRedeem(text) {
     const data = un64(m[1]);
     if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, un64(m[2]), data))) throw 0;
     const p = JSON.parse(new TextDecoder().decode(data));
+    if (p.r || !Number.isInteger(p.m) || p.m < 0) throw 0;
     if (p.d !== LIC.id) { toast('این کد برای یه گوشی دیگه‌ست'); return; }
     if ((LIC.used || []).includes(p.i)) { toast('این کد قبلاً استفاده شده'); return; }
     (LIC.used = LIC.used || []).push(p.i);
@@ -2107,7 +2157,7 @@ function admPanel() {
   const list = admList().slice().reverse().slice(0, 40);
   admBox(`<h2>پنل مدیریت</h2>
     <h3>ساخت کد برای مشتری</h3>${fld('a-name', 'اسم مشتری')}${fld('a-dev', 'کد دستگاهش', 'dir="ltr" autocapitalize="characters" placeholder="XXXX-XXXX"')}
-    <div class="field"><label for="a-dur">مدت</label><select id="a-dur">${opts}</select></div><button class="btn" data-a="admcode">ساخت کد</button><div id="a-out"></div>
+    <div class="field"><label for="a-dur">مدت</label><select id="a-dur">${opts}</select></div><button class="btn" data-a="admcode">ساخت کد</button><button class="btn ghost" data-a="admreset">کد بازیابی رمز (برای همین کد دستگاه)</button><div id="a-out"></div>
     <h3>همین گوشی</h3><div class="field"><label for="a-here">مدت</label><select id="a-here">${opts}</select></div>
     <div class="line"><button class="btn ghost" data-a="admhere">فعال‌سازی همین گوشی</button><button class="btn ghost" data-a="admowner">این گوشی مال خودمه</button></div>
     <h3>کدهای ساخته‌شده</h3>${list.length ? list.map(x => `<div class="ob"><div class="main"><b>${esc(x.n || 'بی‌نام')}</b><span class="sub"><bdi>${esc(x.d)}</bdi> · ${(licDurs().find(v => v[0] === x.m) || [0, ''])[1]} · ${fmtDay(new Date(x.ts))}</span></div></div>`).join('') : '<p class="hint">هنوز کدی نساختی.</p>'}`);
@@ -2137,6 +2187,12 @@ document.addEventListener('click', async ev => {
     catch (e) { toast('رمز اشتباهه'); }
   }
   else if (a === 'admclose') { admKey = null; if (lockShown) lockScreen(); else closeSheet(); }
+  else if (a === 'admreset' && admKey) {
+    const d = norm($('#a-dev').value).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (d.length !== 8) { toast('کد دستگاه ۸ حرفه'); return; }
+    const code = await licSignReset(d.slice(0, 4) + '-' + d.slice(4));
+    $('#a-out').innerHTML = `<textarea id="a-code" rows="4" dir="ltr" readonly>${code}</textarea><button class="btn" data-a="admcopy">کپی کد</button>`;
+  }
   else if (a === 'admcode' && admKey) {
     const d = norm($('#a-dev').value).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     if (d.length !== 8) { toast('کد دستگاه ۸ حرفه'); return; }
@@ -2258,7 +2314,7 @@ function listsCard() {
 function carCard() {
   const c = D.plan.car;
   if (!c) return '<div class="card"><h2>ماشین من <button class="lnk" data-a="caredit">تنظیم</button></h2><div class="empty">کیلومتر، تعویض روغن و بیمه رو ثبت کن تا حسابش دستت باشه.</div></div>';
-  const oil = c.oil ? c.oil - c.km : null, days = k => k ? daysTo(k) : null, st = (label, v, unit, warn) => v === null ? '' : `<div class="stat ${v <= warn ? 'bad' : ''}"><span class="lbl">${label}</span><b class="num">${v < 0 ? 'گذشته' : fmt(v) + ' ' + unit}</b></div>`;
+  const oil = c.oil ? c.oil - c.km : null, days = k => k ? xDaysTo(k) : null, st = (label, v, unit, warn) => v === null ? '' : `<div class="stat ${v <= warn ? 'bad' : ''}"><span class="lbl">${label}</span><b class="num">${v < 0 ? 'گذشته' : fmt(v) + ' ' + unit}</b></div>`;
   return `<div class="card"><h2>ماشین من <button class="lnk" data-a="caredit">ویرایش</button></h2><p class="hint">کیلومتر فعلی: ${fmt(c.km)}</p><div class="stats">${st('تا تعویض روغن', oil, 'کیلومتر', 500)}${st('تا بیمه', days(c.ins), 'روز', 15)}${st('تا معاینه فنی', days(c.insp), 'روز', 15)}</div></div>`;
 }
 function keyToJal(k) { if (!k) return ''; const j = jal(keyDate(k)); return `${j.y}/${j.m}/${j.d}`; }
@@ -2298,6 +2354,707 @@ document.addEventListener('click', ev => {
     D.plan.car = { km, oil, ins, insp }; persist(); closeSheet(); render();
   }
 });
+
+/* ===================== جعبه‌ابزار m4l7ki ===================== */
+const XKEY = 'm4l7ki.x', PHKEY = 'm4l7ki.ph';
+const XDEF = { lists: {}, why: {}, wait: [], hist: {}, journal: [], projects: [], vault: null, vpw: null, pin: null, usedR: {}, silent: false, tgOnly: '', fav: {}, recent: [], count: 0, nightly: false, nightAt: '', w52: null, days: [], round: null, assets: [], focus: [], fired: {}, emer: null };
+let X = JSON.parse(JSON.stringify(XDEF)), XS = {};
+function xClean(r) {
+  const o = JSON.parse(JSON.stringify(XDEF));
+  if (!r || typeof r !== 'object') return o;
+  for (const k in o) {
+    const v = r[k]; if (v === undefined || v === null) continue;
+    if (Array.isArray(o[k])) { if (Array.isArray(v)) o[k] = v.filter(x => x && typeof x === 'object').slice(-2000); }
+    else if (o[k] === null || typeof o[k] === typeof v) o[k] = v;
+  }
+  return o;
+}
+try { X = xClean(JSON.parse(localStorage.getItem(XKEY) || 'null')); } catch (e) {}
+function xSave() { try { localStorage.setItem(XKEY, JSON.stringify(X)); return true; } catch (e) { toast('ذخیره نشد؛ حافظه پره'); return false; } }
+function xExport(plain) { const o = Object.assign({}, X); delete o.pin; delete o.fired; delete o.usedR; if (plain) { delete o.vault; delete o.vpw; } return o; }
+function xRestore(r) { const { pin, vault, vpw, usedR } = X; X = xClean(r); X.pin = pin; X.usedR = usedR; if (!X.vault) { X.vault = vault; X.vpw = vpw; } xSave(); }
+const xList = k => Array.isArray(X.lists[k]) ? X.lists[k] : (X.lists[k] = []);
+const xNum = s => Number(norm(String(s || '')).replace(/[^\d.]/g, '')) || 0;
+const xVal = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+const xBtn = (act, label, id, cls) => `<button class="btn ${cls || 'sm'}" data-x="${act}" data-id="${id === undefined ? '' : id}">${label}</button>`;
+const xRow = (title, sub, side) => `<div class="ob"><div class="main"><b>${title}</b>${sub ? `<span class="sub">${sub}</span>` : ''}</div><div class="side">${side || ''}</div></div>`;
+const xEmpty = t => `<div class="empty">${t}</div>`;
+const xSel = (id, label, opts) => `<div class="field"><label for="${id}">${label}</label><select id="${id}">${opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
+function xOpen(title, body) { sheet(title, `<div class="xbody">${XS.cur ? xBtn('fav', X.fav[XS.cur] ? '⭐ تو محبوب‌هاست' : '☆ افزودن به محبوب‌ها', '', 'ghost sm') + xBtn('hub', '↩︎ همهٔ ابزارها', '', 'ghost sm') : ''}${body}</div><button class="btn ghost" data-a="eclose">بستن</button>`); }
+const xOuts = (from, to) => D.entries.filter(e => e.type === 'out' && e.ts >= from && e.ts < to);
+const xSum = l => l.reduce((a, e) => a + e.amt, 0);
+
+/* ---------- لیست‌های ساده ---------- */
+const XL = {
+  price: { n: 'مقایسه قیمت', f: [['t', 'جنس'], ['s', 'فروشگاه'], ['p', 'قیمت (تومان)', 'num']] },
+  rules: { n: 'قوانین من', f: [['t', 'قانون (مثلاً بعد از ۱۲ شب خرید نکنم)']] },
+  follow: { n: 'پیگیری آدم‌ها', f: [['t', 'اسم'], ['p', 'هر چند روز سراغش رو بگیرم؟', 'num']] },
+  book: { n: 'دفترچه راهنما', f: [['t', 'عنوان'], ['s', 'توضیح', 'area']] },
+  inv: { n: 'موجودی خونه', f: [['t', 'وسیله'], ['p', 'تعداد', 'num'], ['s', 'کجاست؟']] },
+  meals: { n: 'برنامه غذایی', f: [['d', 'روز', 'day'], ['t', 'وعده و غذا']] },
+  health: { n: 'دفتر سلامت', f: [['p', 'خواب (ساعت)', 'num'], ['w', 'آب (لیوان)', 'num'], ['t', 'یادداشت']] },
+  remind: { n: 'یادآور رفتاری', f: [['t', 'چی یادت بندازم؟ (مثلاً آب بخور)'], ['s', 'ساعت', 'time']] }
+};
+const XDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+function xField(f) {
+  const [k, label, type] = f, id = 'x-' + k;
+  if (type === 'day') return xSel(id, label, XDAYS.map(d => [d, d]));
+  if (type === 'jdate') return fld(id, label, 'dir="ltr" placeholder="1405/10/09"');
+  if (type === 'area') return `<div class="field"><label for="${id}">${label}</label><textarea id="${id}" rows="3"></textarea></div>`;
+  return fld(id, label, type === 'num' ? 'inputmode="decimal"' : type === 'time' ? 'type="time"' : '');
+}
+function xListView(k) {
+  if (XL[k].g) return xGen(k);
+  const def = XL[k], l = xList(k).slice().reverse(), today = todayKey();
+  let rows = '', top = '';
+  if (k === 'price') {
+    const best = {}; l.forEach(i => { const g = searchNorm(i.t); if (!best[g] || i.p < best[g]) best[g] = i.p; });
+    rows = l.map(i => xRow(esc(i.t) + (i.p === best[searchNorm(i.t)] ? ' ✅ ارزون‌ترین' : ''), esc(i.s) + ' · ' + fmt(i.p), xBtn('del:' + k, '×', i.id))).join('');
+  } else if (k === 'rules') {
+    rows = l.map(i => xRow(esc(i.t), `رعایت‌شده: ${fmt((i.ok || []).length)} روز`, xBtn('tick', (i.ok || []).includes(today) ? '✅' : 'امروز رعایت شد', i.id) + xBtn('del:' + k, '×', i.id))).join('');
+  } else if (k === 'follow') {
+    rows = l.map(i => { const gone = i.last ? Math.floor((Date.now() - i.last) / DAY) : null, due = gone === null || (i.p && gone >= i.p);
+      return xRow(esc(i.t) + (due ? ' 🔔' : ''), gone === null ? 'هنوز ثبت نشده' : `${fmt(gone)} روز پیش`, xBtn('seen', 'سراغشو گرفتم', i.id) + xBtn('del:' + k, '×', i.id)); }).join('');
+  } else if (k === 'inv') {
+    rows = l.map(i => xRow(esc(i.t) + (i.p <= 1 ? ' ⚠️' : ''), `${fmt(i.p)} عدد${i.s ? ' · ' + esc(i.s) : ''}`, xBtn('inc', '＋', i.id) + xBtn('dec', '−', i.id) + xBtn('del:' + k, '×', i.id))).join('');
+  } else if (k === 'meals') {
+    rows = XDAYS.map(d => { const x = l.filter(i => i.d === d); return x.length ? `<div class="lbl">${d}</div>` + x.map(i => xRow(esc(i.t), '', xBtn('del:' + k, '×', i.id))).join('') : ''; }).join('');
+  } else if (k === 'health') {
+    const wk = l.filter(i => Date.now() - i.ts < 7 * DAY), sl = wk.filter(i => i.p);
+    if (sl.length) top = `<div class="insight">میانگین خواب هفته: ${fmt(Math.round(sl.reduce((a, i) => a + i.p, 0) / sl.length))} ساعت</div>`;
+    rows = l.slice(0, 30).map(i => xRow(fmtDay(new Date(i.ts)), [i.p ? 'خواب ' + fmt(i.p) : '', i.w ? 'آب ' + fmt(i.w) : '', esc(i.t || '')].filter(Boolean).join(' · '), xBtn('del:' + k, '×', i.id))).join('');
+  } else if (k === 'remind') {
+    top = '<p class="hint">یادآورها وقتی برنامه بازه کار می‌کنن.</p>';
+    rows = l.map(i => xRow(esc(i.t), 'هر روز ' + faDig(i.s), xBtn('del:' + k, '×', i.id))).join('');
+  } else rows = l.map(i => xRow(esc(i.t), esc(i.s || ''), xBtn('del:' + k, '×', i.id))).join('');
+  xOpen(def.n, top + def.f.map(xField).join('') + xBtn('add:' + k, 'اضافه کن', '', ' ') + (rows || xEmpty('هنوز چیزی ثبت نشده.')));
+}
+function xAdd(k) {
+  const it = { id: uid(), ts: Date.now() };
+  XL[k].f.forEach(([key, , type]) => { const v = xVal('x-' + key); it[key] = type === 'num' ? xNum(v) : type === 'jdate' ? norm(v).replace(/\s/g, '') : v.slice(0, 600); });
+  if (k === 'health') { if (!it.p && !it.w && !it.t) return toast('یه چیزی وارد کن'); }
+  else if (!it.t) return toast('اول اسم یا متن رو بنویس');
+  const bad = XL[k].f.find(([key, , type]) => type === 'jdate' && !jDate(it[key]));
+  if (bad) return toast('تاریخ رو شمسی بنویس، مثل ۱۴۰۵/۱۰/۰۹');
+  if (XL[k].every && !(it.p > 0)) return toast('بنویس هر چند روز');
+  if (k === 'price' && !it.p) return toast('قیمت رو وارد کن');
+  if (k === 'remind' && !it.s) return toast('ساعت رو انتخاب کن');
+  xList(k).push(it); if (xSave()) xListView(k);
+}
+setInterval(() => {
+  const d = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), k = todayKey();
+  xList('remind').forEach(r => { if (r.s === hm && X.fired[r.id] !== k) { X.fired[r.id] = k; xSave(); toast('🔔 ' + r.t); showNotif('یادآور', r.t, 'x' + r.id); } });
+}, 20000);
+
+/* ---------- مشاور خرید ---------- */
+function xAdvisor(result) {
+  const wait = X.wait.map(w => { const ready = Date.now() - w.ts >= DAY; return xRow(esc(w.t), fmt(w.p) + ' · ' + (ready ? '۲۴ ساعت گذشت؛ هنوز می‌خوایش؟' : 'تا ' + fmt(Math.ceil((DAY - (Date.now() - w.ts)) / 3600000)) + ' ساعت دیگه صبر کن'), xBtn('unwait', ready ? 'تصمیم گرفتم' : '×', w.id)); }).join('');
+  xOpen('مشاور خرید', fld('x-t', 'چی می‌خوای بخری؟') + fld('x-p', 'قیمت (تومان)', 'inputmode="numeric"') + xBtn('advise', 'بررسی کن', '', ' ') + (result || '') + (wait ? '<div class="lbl">لیست صبر ۲۴ ساعته</div>' + wait : ''));
+}
+function xAdvise() {
+  const t = xVal('x-t') || 'خرید', p = xNum(xVal('x-p')); if (!p) return toast('قیمت رو وارد کن');
+  const m = compute(), after = m.balance - m.reserve - p, daily = Math.max(0, after) / Math.max(1, m.c.left);
+  const verdict = after < 0 ? '🔴 الان نخر؛ از پول ضروری برمی‌داری.' : p > (m.balance - m.reserve) * 0.3 ? '🟡 احتیاط کن؛ بخش بزرگی از پول آزادته.' : '🟢 از نظر بودجه مشکلی نیست.';
+  XS.adv = { t, p };
+  xAdvisor(`<div class="insight">${verdict}<br>بعد از خرید، روزی حدود ${fmt(daily)} تومان تا واریز بعدی داری.</div>` + xBtn('wait', 'بذار تو لیست صبر', '', 'ghost sm'));
+}
+
+/* ---------- بودجه انتقالی و پس‌انداز خرد ---------- */
+function xRollover() {
+  const cur = cycleInfo(new Date()), prev = cycleInfo(new Date(cur.start.getTime() - DAY / 2));
+  const last = xOuts(prev.start.getTime(), cur.start.getTime()), now = xOuts(cur.start.getTime(), Date.now() + DAY);
+  if (!D.settings.income) return xOpen('بودجه انتقالی', xEmpty('اول مبلغ واریزی رو تو «بیشتر» وارد کن.'));
+  const rows = CATS.map(c => { const base = D.settings.income * pct(c.id) / 100; if (!base) return '';
+    const carry = last.length ? Math.max(0, base - xSum(last.filter(e => e.cat === c.id))) : 0, spent = xSum(now.filter(e => e.cat === c.id)), left = base + carry - spent;
+    return xRow(c.name, `بودجه ${fmt(base)}${carry ? ' + ' + fmt(carry) + ' از ماه قبل' : ''}`, `<b class="num">${left >= 0 ? fmt(left) + ' مونده' : fmt(-left) + ' بیشتر'}</b>`); }).join('');
+  xOpen('بودجه انتقالی', '<p class="hint">هر چی ماه قبل از یه دسته مونده، به همین ماه اضافه می‌شه.</p>' + (rows || xEmpty('اول سهم دسته‌ها رو تنظیم کن.')));
+}
+function xRound() {
+  const r = X.round;
+  if (!r) return xOpen('پس‌انداز خرد', '<p class="hint">هر خرج رو به بالا گرد می‌کنیم و اختلافش رو پس‌انداز حساب می‌کنیم. مثلاً ۸۳ هزار می‌شه ۹۰ هزار و ۷ هزار کنار می‌ره.</p>' + xSel('x-step', 'گرد کن به', [[10000, '۱۰ هزار'], [50000, '۵۰ هزار'], [100000, '۱۰۰ هزار']]) + xBtn('roundon', 'شروع', '', ' '));
+  const list = xOuts(r.since, Date.now() + DAY), saved = list.reduce((a, e) => a + (Math.ceil(e.amt / r.step) * r.step - e.amt), 0);
+  xOpen('پس‌انداز خرد', `<div class="big num">${fmt(saved)}<small>تومان</small></div><p class="hint">از ${fmt(list.length)} خرج، از ${fmtDay(new Date(r.since))}. این مبلغ رو می‌تونی کنار بذاری.</p>` + xBtn('roundoff', 'خاموش کن', '', 'ghost'));
+}
+
+/* ---------- دلیل خرج ---------- */
+const XWHY = { need: 'ضروری', want: 'دلم خواست', habit: 'عادت', forced: 'مجبور شدم' };
+function xWhy() {
+  const outs = D.entries.filter(e => e.type === 'out'), todo = outs.filter(e => !X.why[e.id]).slice(-8).reverse();
+  const since = cycleInfo(new Date()).start.getTime(), tot = {};
+  outs.filter(e => e.ts >= since && X.why[e.id]).forEach(e => { tot[X.why[e.id]] = (tot[X.why[e.id]] || 0) + e.amt; });
+  const sum = Object.keys(tot).map(k => xRow(XWHY[k], '', fmt(tot[k]))).join('');
+  xOpen('دلیل خرج', (sum ? '<div class="lbl">این ماه</div>' + sum : '') + '<div class="lbl">چرا خرج کردی؟</div>' +
+    (todo.map(e => xRow(esc(e.note || catName(e.cat)), fmt(e.amt) + ' · ' + fmtDay(new Date(e.ts)), '') + `<div class="line">${Object.keys(XWHY).map(k => xBtn('why:' + k, XWHY[k], e.id, 'ghost sm')).join('')}</div>`).join('') || xEmpty('خرج بدون دلیل نداری.')));
+}
+
+/* ---------- گزارش، حال و خرج، سال من ---------- */
+function xReport(days) {
+  days = days || 7;
+  const end = midnight(new Date()).getTime() + DAY, a = xOuts(end - days * DAY, end), b = xOuts(end - 2 * days * DAY, end - days * DAY);
+  const inn = D.entries.filter(e => e.type === 'in' && e.ts >= end - days * DAY), cats = {};
+  a.forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + e.amt; });
+  const diff = xSum(b) ? Math.round((xSum(a) - xSum(b)) / xSum(b) * 100) : null;
+  XS.rep = `گزارش ${days === 7 ? 'هفتگی' : 'ماهانه'} m4l7ki\nخرج: ${fmt(xSum(a))}\nواریزی: ${fmt(xSum(inn))}\nمیانگین روزانه: ${fmt(xSum(a) / days)}`;
+  xOpen('گزارش', `<div class="filters"><button class="fchip ${days === 7 ? 'on' : ''}" data-x="report" data-id="7">هفتگی</button><button class="fchip ${days === 30 ? 'on' : ''}" data-x="report" data-id="30">ماهانه</button></div>` +
+    xRow('خرج', diff === null ? '' : diff > 0 ? `${fmt(diff)}٪ بیشتر از دوره قبل` : `${fmt(-diff)}٪ کمتر از دوره قبل`, fmt(xSum(a))) + xRow('واریزی', '', fmt(xSum(inn))) + xRow('میانگین روزانه', '', fmt(xSum(a) / days)) +
+    Object.keys(cats).sort((p, q) => cats[q] - cats[p]).map(c => xRow(catName(c), '', fmt(cats[c]))).join('') +
+    (a.length ? '<div class="lbl">بزرگ‌ترین خرج‌ها</div>' + a.slice().sort((p, q) => q.amt - p.amt).slice(0, 3).map(e => xRow(esc(e.note || catName(e.cat)), fmtDay(new Date(e.ts)), fmt(e.amt))).join('') : '') + xBtn('copyrep', 'کپی گزارش', '', 'ghost'));
+}
+function xMood() {
+  const g = {};
+  Object.entries(D.plan.mood || {}).forEach(([k, v]) => { if (!v) return; const s = midnight(keyDate(k)).getTime(); (g[v] = g[v] || []).push(xSum(xOuts(s, s + DAY))); });
+  const names = { 1: '😞 خیلی بد', 2: '🙁 بد', 3: '😐 معمولی', 4: '🙂 خوب', 5: '😄 عالی' };
+  const rows = Object.keys(g).sort().map(v => xRow(names[v] || 'حال ' + fmt(+v), `${fmt(g[v].length)} روز`, 'میانگین ' + fmt(g[v].reduce((a, b) => a + b, 0) / g[v].length))).join('');
+  xOpen('حال و خرج', rows || xEmpty('از داشبورد یا «برنامه» حال هر روزت رو ثبت کن تا ارتباطش با خرجت معلوم بشه.'));
+}
+function xYear() {
+  const y = jal(new Date()).y, mine = D.entries.filter(e => jal(new Date(e.ts)).y === y), outs = mine.filter(e => e.type === 'out'), cats = {};
+  outs.forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + e.amt; });
+  const top = Object.keys(cats).sort((a, b) => cats[b] - cats[a])[0], big = outs.slice().sort((a, b) => b.amt - a.amt)[0];
+  const done = D.plan.tasks.filter(t => t.done && jal(keyDate(t.date)).y === y).length, fm = X.focus.filter(f => jal(new Date(f.ts)).y === y).reduce((a, f) => a + f.m, 0);
+  xOpen(`سال ${faDig(y)} من`, `<div class="big num">${fmt(xSum(outs))}<small>تومان خرج</small></div>` + xRow('واریزی', '', fmt(xSum(mine.filter(e => e.type === 'in')))) + xRow('تعداد ثبت‌ها', '', fmt(mine.length)) +
+    (top ? xRow('بیشترین دسته', catName(top), fmt(cats[top])) : '') + (big ? xRow('بزرگ‌ترین خرج', esc(big.note || catName(big.cat)), fmt(big.amt)) : '') + xRow('کارهای انجام‌شده', '', fmt(done)) + xRow('دقیقه تمرکز', '', fmt(fm)) + xRow('خاطرات دفتر سیاه', '', fmt(X.journal.length)));
+}
+
+/* ---------- خط زمان و دفتر سیاه ---------- */
+function xTimeline() {
+  const ev = [];
+  D.entries.slice(-60).forEach(e => ev.push([e.ts, (e.type === 'in' ? '🟢 واریزی ' : '🔴 خرج ') + fmt(e.amt), e.note || catName(e.cat)]));
+  D.plan.tasks.filter(t => t.done).slice(-30).forEach(t => ev.push([keyDate(t.date).getTime(), '✅ ' + t.title, 'کار انجام‌شده']));
+  X.journal.slice(-30).forEach(j => ev.push([j.ts, '📓 ' + j.t.slice(0, 60), 'دفتر سیاه']));
+  X.focus.slice(-20).forEach(f => ev.push([f.ts, '🎯 تمرکز ' + fmt(f.m) + ' دقیقه', '']));
+  xOpen('خط زمان', ev.sort((a, b) => b[0] - a[0]).slice(0, 80).map(x => xRow(esc(x[1]), esc(x[2]) + ' · ' + fmtDay(new Date(x[0])))).join('') || xEmpty('هنوز اتفاقی ثبت نشده.'));
+}
+function xJournal() {
+  xOpen('دفتر سیاه', '<p class="hint">هر چی ثبت کنی، با تاریخ می‌مونه و ویرایش نمی‌شه.</p><div class="field"><label for="x-j">امروز چی شد؟</label><textarea id="x-j" rows="4"></textarea></div>' + xBtn('jadd', 'ثبت', '', ' ') +
+    (X.journal.slice().reverse().slice(0, 60).map(j => `<div class="ob"><div class="main"><span class="sub">${fmtDay(new Date(j.ts))} · ${fmtTime(new Date(j.ts))}</span><div style="white-space:pre-wrap">${esc(j.t)}</div></div></div>`).join('') || xEmpty('خالیه.')));
+}
+
+/* ---------- پروژه مرحله‌ای (وابستگی کارها) ---------- */
+function xProjects() {
+  xOpen('پروژه مرحله‌ای', fld('x-t', 'اسم پروژه') + '<div class="field"><label for="x-s">مرحله‌ها (هر خط یکی، به ترتیب)</label><textarea id="x-s" rows="4"></textarea></div>' + xBtn('padd', 'ساخت', '', ' ') +
+    X.projects.map(p => { const done = p.steps.filter(s => s.done).length;
+      return `<div class="lbl">${esc(p.t)} — ${fmt(done)} از ${fmt(p.steps.length)} ${done === p.steps.length ? '🏆' : ''}</div>` + p.steps.map((s, i) => xRow((s.done ? '✅ ' : i === done ? '▶️ ' : '🔒 ') + esc(s.t), '', i === done ? xBtn('pdone', 'انجام شد', p.id) : '')).join('') + xBtn('pdel', 'حذف پروژه', p.id, 'ghost sm'); }).join(''));
+}
+
+/* ---------- خرید هوشمند ---------- */
+function xSmart() {
+  const have = new Set((D.plan.shop || []).filter(s => !s.done).map(s => s.text));
+  (D.plan.shop || []).forEach(s => { if (s.text && !X.hist[s.text]) X.hist[s.text] = 1; });
+  const top = Object.keys(X.hist).filter(t => !have.has(t)).sort((a, b) => X.hist[b] - X.hist[a]).slice(0, 20);
+  XS.smart = top;
+  xOpen('خرید هوشمند', '<p class="hint">چیزهایی که بیشتر می‌خری. با صدا هم می‌تونی بگی: «نون رو به لیست خرید اضافه کن».</p>' + (top.map((t, i) => xRow(esc(t), fmt(X.hist[t]) + ' بار', xBtn('sadd', '＋ لیست', i))).join('') || xEmpty('بعد از چند بار خرید، پیشنهادها اینجا میان.')));
+}
+const _addShop = addShop;
+addShop = function (text, fromVoice) { const t = String(text || '').trim().slice(0, 160); if (t) { X.hist[t] = (X.hist[t] || 0) + 1; xSave(); } return _addShop(text, fromVoice); };
+
+/* ---------- دارایی با قیمت زنده ---------- */
+function xPrice(id) { const v = M.vals[id]; if (!v) return 0; const d = MK.find(m => m.id === id); return d && d.u === 'دلار' ? v.p * (M.vals.usd ? M.vals.usd.p : 0) : v.p; }
+function xAssets() {
+  let total = 0;
+  const rows = X.assets.map(a => { const v = a.q * xPrice(a.k); total += v; const d = MK.find(m => m.id === a.k); return xRow(d ? d.n : a.k, 'مقدار: ' + a.q.toLocaleString('fa-IR'), (v ? fmt(v) : 'قیمت نیومده') + ' ' + xBtn('adel', '×', a.id)); }).join('');
+  const bal = compute().balance, inUsd = xPrice('usd') ? bal / xPrice('usd') : 0, inGold = xPrice('g18') ? bal / xPrice('g18') : 0;
+  xOpen('دارایی‌ها', `<div class="big num">${fmt(total)}<small>تومان</small></div>` + (bal > 0 && (inUsd || inGold) ? `<div class="insight">باقی‌مونده پولت: ${inUsd ? '≈ ' + fmt(inUsd) + ' دلار' : ''} ${inGold ? '≈ ' + inGold.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + ' گرم طلا' : ''}</div>` : '') +
+    xSel('x-k', 'نوع', MK.map(m => [m.id, m.n])) + fld('x-q', 'مقدار (گرم، عدد، دلار…)', 'inputmode="decimal"') + xBtn('aadd', 'اضافه کن', '', ' ') + rows + '<p class="hint">قیمت‌ها از بخش «بازار» میان. یه بار بازار رو باز کن تا به‌روز بشه.</p>');
+}
+
+/* ---------- ابزار حساب ---------- */
+function xLoan(res) { xOpen('حساب قسط وام', fld('x-a', 'مبلغ وام (تومان)', 'inputmode="numeric"') + fld('x-r', 'سود سالانه (٪)', 'inputmode="decimal" value="23"') + fld('x-n', 'تعداد ماه', 'inputmode="numeric" value="12"') + xBtn('loan', 'حساب کن', '', ' ') + (res || '')); }
+function xLoanCalc() {
+  const a = xNum(xVal('x-a')), r = xNum(xVal('x-r')) / 1200, n = Math.floor(xNum(xVal('x-n'))); if (!a || !n || n > 600) return toast('مبلغ و تعداد ماه رو درست وارد کن');
+  const pay = r ? a * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1) : a / n, keep = [xVal('x-a'), xVal('x-r'), xVal('x-n')];
+  xLoan(`<div class="insight">قسط ماهانه: <b>${fmt(pay)}</b><br>کل بازپرداخت: ${fmt(pay * n)}<br>سود کل: ${fmt(pay * n - a)}</div>`);
+  ['x-a', 'x-r', 'x-n'].forEach((id, i) => { document.getElementById(id).value = keep[i]; });
+}
+function xDong(res) { xOpen('دنگ و دونگ', '<div class="field"><label for="x-d">هر خط: اسم و مبلغی که داده (کسی که هیچی نداده: فقط اسم)</label><textarea id="x-d" rows="5" placeholder="علی ۵۰۰۰۰۰&#10;رضا&#10;من ۲۰۰۰۰۰"></textarea></div>' + xBtn('dong', 'تقسیم کن', '', ' ') + (res || '')); }
+function xDongCalc() {
+  const text = xVal('x-d');
+  const p = text.split('\n').map(l => norm(l)).filter(Boolean).map(l => { const m = l.match(/^(.*?)\s*(\d+)?$/); return { n: (m[1] || '').trim(), a: +m[2] || 0 }; }).filter(x => x.n);
+  if (p.length < 2) return toast('حداقل دو نفر بنویس');
+  const share = p.reduce((s, x) => s + x.a, 0) / p.length, debt = p.map(x => ({ n: x.n, v: x.a - share })), give = debt.filter(x => x.v < -0.5), take = debt.filter(x => x.v > 0.5).sort((a, b) => b.v - a.v), out = [];
+  give.forEach(g => { let need = -g.v; take.forEach(t => { if (need > 0.5 && t.v > 0.5) { const x = Math.min(need, t.v); out.push(`${esc(g.n)} ← ${esc(t.n)}: ${fmt(x)}`); need -= x; t.v -= x; } }); });
+  xDong(`<div class="insight">سهم هر نفر: ${fmt(share)}<br>${out.join('<br>') || 'حساب‌ها صافه.'}</div>`); document.getElementById('x-d').value = text;
+}
+function xNoSpend() {
+  const spent = new Set(D.entries.filter(e => e.type === 'out').map(e => dkey(e.ts)));
+  const first = D.entries.length ? midnight(D.entries[0].ts).getTime() : midnight(new Date()).getTime();
+  let streak = 0, month = 0, d = noon(new Date()); const jm = jal(d).m;
+  while (d.getTime() >= first && !spent.has(dkey(d))) { streak++; d = new Date(d.getTime() - DAY); }
+  for (let i = 0; i < 31; i++) { const x = new Date(noon(new Date()).getTime() - i * DAY); if (jal(x).m !== jm) break; if (x.getTime() >= first && !spent.has(dkey(x))) month++; }
+  xOpen('چالش روز بدون خرج', `<div class="big num">${fmt(streak)}<small>روز پشت‌سرهم</small></div>` + xRow('روزهای بدون خرج این ماه', '', fmt(month)));
+}
+
+/* ---------- تمرکز عمیق و تنفس ---------- */
+function xOverlay(html) { let o = document.getElementById('xover'); if (!o) { o = document.createElement('div'); o.id = 'xover'; document.body.appendChild(o); } o.innerHTML = html; return o; }
+function xOverlayClose() { const o = document.getElementById('xover'); if (o) o.remove(); clearInterval(XS.timer); XS.timer = 0; }
+function xFocus() { xOpen('تمرکز عمیق', '<p class="hint">صفحه فقط تایمر رو نشون می‌ده تا حواست پرت نشه.</p><div class="line">' + [15, 25, 45, 90].map(m => xBtn('fstart', fmt(m) + ' دقیقه', m, ' ')).join('') + '</div>'); }
+function xFocusStart(min) {
+  closeSheet(); xOverlayClose();
+  const end = Date.now() + min * 60000;
+  xOverlay(`<div class="lbl">تمرکز عمیق</div><div id="xclock" class="xclock"></div><button class="btn ghost" data-x="fstop">خروج</button>`);
+  const tick = () => {
+    const left = Math.max(0, end - Date.now()), el = document.getElementById('xclock');
+    if (el) el.textContent = faDig(String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0'));
+    if (!left) { xOverlayClose(); X.focus.push({ ts: Date.now(), m: min }); xSave(); toast('آفرین! ' + fmt(min) + ' دقیقه تمرکز کردی 🎯'); showNotif('تمرکز تموم شد', 'یه استراحت کوتاه بکن', 'xfocus'); }
+  };
+  XS.armed = false; XS.timer = setInterval(tick, 500); tick();
+}
+function xBreath() {
+  closeSheet(); xOverlayClose();
+  xOverlay('<div class="breath"></div><div id="xclock" class="lbl">دم…</div><button class="btn ghost" data-x="fstop" data-id="breath">تموم</button>');
+  const start = Date.now();
+  XS.armed = true; XS.timer = setInterval(() => { const s = ((Date.now() - start) / 1000) % 14, el = document.getElementById('xclock'); if (el) el.textContent = s < 4 ? 'دم…' : s < 8 ? 'نگه دار…' : 'بازدم…'; }, 250);
+}
+
+/* ---------- عکس روزانه ---------- */
+const xPhotos = () => { try { return JSON.parse(localStorage.getItem(PHKEY) || '[]'); } catch (e) { return []; } };
+function xPhoto() {
+  xOpen('عکس روزانه', '<p class="hint">هر روز یه عکس. تا ۶۰ تا نگه داشته می‌شه و تو فایل پشتیبان نیست.</p><input id="x-file" type="file" accept="image/*" hidden><button class="btn" data-x="pick">گرفتن یا انتخاب عکس</button><div class="xphotos">' +
+    xPhotos().slice().reverse().map(p => `<figure><img src="${esc(p.d)}" alt=""><figcaption>${fmtDay(keyDate(p.k))} <button class="lnk" data-x="phdel" data-id="${p.k}">حذف</button></figcaption></figure>`).join('') + '</div>');
+}
+function xPhotoSave(file) {
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    const s = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const l = xPhotos().filter(p => p.k !== todayKey()); l.push({ k: todayKey(), d: c.toDataURL('image/jpeg', 0.6) });
+    try { localStorage.setItem(PHKEY, JSON.stringify(l.slice(-60))); xPhoto(); } catch (e) { toast('حافظه پره؛ چند عکس قدیمی رو پاک کن'); }
+  };
+  img.onerror = () => toast('این فایل عکس نیست');
+  img.src = url;
+}
+
+/* ---------- گاوصندوق ---------- */
+/* محتوا با کلید همین گوشی رمز می‌شه و رمز کاربر جلوی باز شدنش رو می‌گیره؛ این‌طوری رمز فراموش‌شده قابل بازیابیه */
+const xKeyOf = k => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function xSetPw(pass) { const salt = uid(); return { salt, hash: await xHash(pass, salt) }; }
+async function xVaultOpen(pass) {
+  if (!X.vault || !X.vault.k) { X.vault = { k: b64(crypto.getRandomValues(new Uint8Array(32))) }; X.vpw = await xSetPw(pass); XS.vault = []; return xVaultSave(); }
+  if (X.vpw && await xHash(pass, X.vpw.salt) !== X.vpw.hash) return toast('رمز اشتباهه');
+  try {
+    XS.vault = X.vault.data ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(X.vault.iv) }, await xKeyOf(X.vault.k), unb64(X.vault.data)))) : [];
+    if (!X.vpw) { X.vpw = await xSetPw(pass); xSave(); toast('رمز جدید ثبت شد'); }
+    xVault();
+  } catch (e) { XS.vault = null; toast('گاوصندوق باز نشد'); }
+}
+async function xVaultSave() {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await xKeyOf(X.vault.k), new TextEncoder().encode(JSON.stringify(XS.vault)));
+  X.vault = { k: X.vault.k, iv: b64(iv), data: b64(new Uint8Array(data)) }; xSave(); xVault();
+}
+function xVault() {
+  const has = X.vault && X.vault.k;
+  if (!XS.vault) return xOpen('گاوصندوق', `<p class="hint">${!has ? 'یه رمز حداقل ۴ حرفی بساز.' : X.vpw ? 'رمز گاوصندوق رو وارد کن.' : 'رمز قبلی پاک شد. یه رمز جدید بساز؛ محتوا سر جاشه.'}</p>` + fld('x-pw', 'رمز', 'type="password" autocomplete="off"') + xBtn('vopen', has && X.vpw ? 'باز کن' : 'بساز', '', ' ') + (has && X.vpw ? xBtn('forgot', 'رمز یادم رفته', '', 'ghost') : ''));
+  xOpen('گاوصندوق', fld('x-t', 'عنوان') + '<div class="field"><label for="x-s">متن محرمانه</label><textarea id="x-s" rows="3"></textarea></div>' + xBtn('vadd', 'ذخیره', '', ' ') +
+    XS.vault.map((v, i) => `<div class="ob"><div class="main"><b>${esc(v.t)}</b><div style="white-space:pre-wrap;user-select:text">${esc(v.s)}</div></div><div class="side">${xBtn('vdel', '×', i)}</div></div>`).join('') + xBtn('vlock', 'قفل کن', '', 'ghost'));
+}
+
+/* ---------- قفل برنامه (PIN) ---------- */
+async function xHash(pin, salt) { return b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin)))); }
+function xPinSheet() {
+  xOpen('قفل برنامه', X.pin ? '<p class="hint">قفل روشنه.</p>' + fld('x-pin', 'رمز فعلی', 'type="password" inputmode="numeric" autocomplete="off"') + xBtn('pinoff', 'خاموش کردن قفل', '', ' ') + xBtn('forgot', 'رمز یادم رفته', '', 'ghost')
+    : '<p class="hint">رمز ۴ تا ۸ رقمی. اگه یادت رفت، از «رمز یادم رفته» بازیابی می‌شه.</p>' + fld('x-pin', 'رمز جدید', 'type="password" inputmode="numeric" autocomplete="off"') + fld('x-pin2', 'تکرار رمز', 'type="password" inputmode="numeric" autocomplete="off"') + xBtn('pinon', 'روشن کردن', '', ' '));
+}
+function xLockOverlay() { let o = document.getElementById('xpin'); if (!o) { o = document.createElement('div'); o.id = 'xpin'; document.body.appendChild(o); } return o; }
+function xLock() {
+  if (!X.pin) return;
+  XS.vault = null; closeSheet();
+  xLockOverlay().innerHTML = '<img src="logo.png" alt=""><h2>رمز برنامه</h2><input id="x-unlock" type="password" inputmode="numeric" autocomplete="off"><button class="btn" data-x="unlock">باز کن</button><button class="lnk" data-x="forgot">رمز یادم رفته</button>';
+}
+
+/* ---------- بازیابی رمز ---------- */
+function xForgot() {
+  closeSheet();
+  xLockOverlay().innerHTML = `<h2>بازیابی رمز</h2><p class="hint">کد دستگاه: <b dir="ltr" style="user-select:all">${esc(LIC.id)}</b></p>` +
+    `<div class="xbody">${LIC.owner ? fld('x-adm', 'رمز مدیریت', 'type="password" autocomplete="off" dir="ltr"') + xBtn('radm', 'بازیابی با رمز مدیریت', '', ' ') : ''}` +
+    '<div class="field"><label for="x-code">کد بازیابی (از گوشی اصلی یا ربات بگیر)</label><textarea id="x-code" rows="3" dir="ltr"></textarea></div>' + xBtn('rcode', 'بازیابی', '', ' ') + xBtn('rclose', 'برگشت', '', 'ghost') + '</div>';
+}
+function xResetPw() {
+  X.pin = null; X.vpw = null; XS.vault = null; xSave();
+  const o = document.getElementById('xpin'); if (o) o.remove();
+  toast('رمزها پاک شدن؛ حالا رمز جدید بساز ✅');
+}
+async function xRecover(text) {
+  const m = String(text || '').replace(/\s/g, '').match(/^R4\.([\w-]+)\.([\w-]+)$/);
+  if (!m) return toast('کد بازیابی کامل نیست');
+  try {
+    const pub = await crypto.subtle.importKey('jwk', licPub(), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), data = un64(m[1]);
+    if (!(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, un64(m[2]), data))) throw 0;
+    const p = JSON.parse(new TextDecoder().decode(data));
+    if (p.r !== 1) throw 0;
+    if (p.d !== LIC.id) return toast('این کد برای یه گوشی دیگه‌ست');
+    if (X.usedR[p.i]) return toast('این کد قبلاً استفاده شده');
+    X.usedR[p.i] = 1; xResetPw();
+  } catch (e) { toast('کد معتبر نیست'); }
+}
+async function licSignReset(device) {
+  const data = new TextEncoder().encode(JSON.stringify({ d: device, r: 1, i: uid() }));
+  return 'R4.' + u64(data) + '.' + u64(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, admKey, data)));
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) XS.hidden = Date.now(); else if (X.pin && XS.hidden && Date.now() - XS.hidden > 60000) xLock(); });
+document.addEventListener('input', async ev => {
+  if (ev.target.id !== 'x-unlock' || !X.pin) return;
+  if (await xHash(norm(ev.target.value), X.pin.salt) === X.pin.hash) { const o = document.getElementById('xpin'); if (o) o.remove(); }
+});
+setTimeout(xLock, 0);
+
+/* ---------- حالت سکوت و انتخاب ارسال تلگرام ---------- */
+const _speak = speak; speak = function (t) { return X.silent ? Promise.resolve() : _speak(t); };
+const _showNotif = showNotif; showNotif = function (a, b, c) { return X.silent ? Promise.resolve() : _showNotif(a, b, c); };
+const _tgPush = tgPush; tgPush = function (text) {
+  if (X.tgOnly === 'out' && !String(text).startsWith('🔴')) return;
+  if (X.tgOnly === 'in' && !String(text).startsWith('🟢')) return;
+  return _tgPush(text);
+};
+function xSettings() {
+  xOpen('سکوت و تلگرام', `<div class="sw"><label for="x-silent">حالت سکوت (بدون صدای برنامه و اعلان فوری)</label><input id="x-silent" type="checkbox" ${X.silent ? 'checked' : ''}></div>` +
+    '<div class="lbl">چی به گروه تراکنش فرستاده بشه؟</div><div class="filters">' + [['', 'همه'], ['out', 'فقط خرج'], ['in', 'فقط واریزی']].map(o => `<button class="fchip ${X.tgOnly === o[0] ? 'on' : ''}" data-x="tgonly" data-id="${o[0]}">${o[1]}</button>`).join('') + '</div>');
+}
+
+/* ---------- اضطراری ---------- */
+const XEMER = ['کارت ملی و مدارک', 'شارژر و پاوربانک', 'پول نقد', 'داروهای ضروری', 'آب و خوراکی', 'چراغ‌قوه', 'کلید یدک', 'شماره آشنا رو کاغذ'];
+function xEmer() {
+  if (!X.emer) X.emer = XEMER.map(t => ({ t, done: false }));
+  xOpen('اضطراری', '<div class="line">' + [['110', 'پلیس'], ['115', 'اورژانس'], ['125', 'آتش‌نشانی']].map(p => `<a class="btn" href="tel:${p[0]}">${p[1]} ${faDig(p[0])}</a>`).join('') + '</div><div class="lbl">کیف اضطراری</div>' +
+    X.emer.map((e, i) => xRow((e.done ? '✅ ' : '⬜ ') + esc(e.t), '', xBtn('echk', e.done ? 'برداشتم' : 'آماده شد', i))).join('') + fld('x-t', 'مورد جدید') + xBtn('eadd', 'اضافه کن', '', 'ghost'));
+}
+
+/* ---------- صفحه ابزارها ---------- */
+/* ---------- گزارش تلگرامی ---------- */
+function xSummary(month) {
+  const now = new Date(), key = d => d.toLocaleDateString('en-u-ca-persian', month ? { year: 'numeric', month: 'numeric' } : { year: 'numeric', month: 'numeric', day: 'numeric' }), k = key(now);
+  const E = D.entries.filter(e => key(new Date(e.ts)) === k), sum = l => l.reduce((a, e) => a + e.amt, 0);
+  const out = E.filter(e => e.type !== 'in'), inc = E.filter(e => e.type === 'in'), by = {};
+  out.forEach(e => { by[e.cat] = (by[e.cat] || 0) + e.amt; });
+  return `📊 گزارش ${month ? 'این ماه' : 'امروز'} · ${fmtDay(now)}\n\n🔴 خرج: ${fmt(sum(out))} تومان (${fmt(out.length)} مورد)\n🟢 واریزی: ${fmt(sum(inc))} تومان` +
+    (out.length ? '\n\nبیشترین خرج‌ها:\n' + Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(c => `• ${catName(c[0])}: ${fmt(c[1])}`).join('\n') : '');
+}
+const xTgReady = () => D.settings.tg && D.settings.tg.on && D.settings.tg.token && D.settings.tg.chat;
+/* مستقیم تو صف می‌ره تا فیلتر «فقط خرج/فقط واریزی» گزارش رو حذف نکنه */
+function xQueue(text) { const q = tgQueueGet(); q.push({ id: uid(), text, ts: Date.now() }); tgQueueSet(q); tgFlush(); }
+function xSendView() {
+  xOpen('گزارش تلگرامی', !xTgReady() ? '<p class="hint">اول تلگرام رو از تنظیمات وصل کن.</p>' :
+    xBtn('rsend', 'ارسال گزارش امروز', 0, ' ') + xBtn('rsend', 'ارسال گزارش این ماه', 1, 'ghost') +
+    `<div class="sw"><label for="x-nightly">گزارش خودکار هر شب (ساعت ۲۱ به بعد، وقتی برنامه بازه)</label><input id="x-nightly" type="checkbox" ${X.nightly ? 'checked' : ''}></div>`);
+}
+function xNightly() {
+  const today = dkey(new Date());
+  if (!X.nightly || X.nightAt === today || new Date().getHours() < 21 || !xTgReady()) return;
+  X.nightAt = today; xSave(); xQueue(xSummary(false));
+}
+document.addEventListener('change', ev => { if (ev.target.id === 'x-nightly') { X.nightly = ev.target.checked; xSave(); xNightly(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) xNightly(); });
+setInterval(xNightly, 60000); setTimeout(xNightly, 4000);
+
+/* ---------- چالش ۵۲ هفته ---------- */
+function x52() {
+  if (!X.w52) return xOpen('چالش ۵۲ هفته', '<p class="hint">هفتهٔ اول یه مبلغ کنار می‌ذاری، هفتهٔ دوم دو برابرش، تا هفتهٔ ۵۲. مبلغ پایه رو بنویس.</p>' + fld('x-base', 'مبلغ پایه (تومان)', 'inputmode="numeric"') + xBtn('w52start', 'شروع', '', ' '));
+  const { base, done } = X.w52, got = Object.keys(done).reduce((a, n) => a + base * n, 0), all = base * 1378;
+  xOpen('چالش ۵۲ هفته', `<p><b>${fmt(got)}</b> از ${fmt(all)} تومان</p><div style="height:10px;border-radius:9px;background:#333;overflow:hidden"><div style="height:100%;width:${got / all * 100}%;background:var(--gold,#d4af37)"></div></div><p class="hint">هر هفته‌ای رو کنار گذاشتی بزن.</p><div class="x52">${Array.from({ length: 52 }, (_, i) => `<button data-x="w52t" data-id="${i + 1}" class="${done[i + 1] ? 'on' : ''}">${fmt(i + 1)}</button>`).join('')}</div>` + xBtn('w52reset', 'شروع دوباره', '', 'ghost'));
+}
+
+/* ---------- ماشین حساب (بدون eval) ---------- */
+function xMath(src) {
+  const t = norm(src).replace(/[×*]/g, '*').replace(/[÷\/]/g, '/').replace(/[−–]/g, '-').replace(/[,٬\s]/g, '').replace(/[٫]/g, '.');
+  let i = 0;
+  const num = () => {
+    if (t[i] === '-') { i++; return -num(); }
+    if (t[i] === '(') { i++; const v = add(); if (t[i++] !== ')') throw 0; return v; }
+    const m = t.slice(i).match(/^\d+(\.\d+)?/); if (!m) throw 0; i += m[0].length;
+    if (t[i] === '%' || t[i] === '٪') { i++; return +m[0] / 100; }
+    return +m[0];
+  };
+  const mul = () => { let v = num(); while (t[i] === '*' || t[i] === '/') v = t[i++] === '*' ? v * num() : v / num(); return v; };
+  const add = () => { let v = mul(); while (t[i] === '+' || t[i] === '-') v = t[i++] === '+' ? v + mul() : v - mul(); return v; };
+  try { const v = add(); return i === t.length && Number.isFinite(v) ? Math.round(v * 100) / 100 : null; } catch (e) { return null; }
+}
+function xCalc() { xOpen('ماشین حساب', fld('x-expr', 'محاسبه (مثلاً 1200000*9% یا (50000+20000)/2)', 'dir="ltr" autocomplete="off"') + '<p id="x-res" style="font-size:28px;text-align:center;min-height:40px"></p>'); }
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'x-expr') return;
+  const v = xMath(ev.target.value); document.getElementById('x-res').textContent = v === null ? '' : v.toLocaleString('fa-IR');
+});
+
+/* ---------- روزشمار ---------- */
+function xDays() {
+  const left = d => Math.round((new Date(d + 'T00:00') - new Date(new Date().toDateString())) / 864e5);
+  xOpen('روزشمار', fld('x-dt', 'اسم مناسبت') + fld('x-dd', 'تاریخ', 'type="date"') + '<p class="hint" id="x-ddfa"></p>' + xBtn('dadd', 'اضافه کن', '', ' ') +
+    X.days.map((v, i) => [v, i, left(v.d)]).sort((a, b) => a[2] - b[2]).map(([v, i, n]) => `<div class="ob"><div class="main"><b>${esc(v.t)}</b><div class="hint">${fmtFull(new Date(v.d + 'T00:00'))}</div></div><div class="side"><b>${n > 0 ? fmt(n) + ' روز مونده' : n === 0 ? 'امروز 🎉' : fmt(-n) + ' روز گذشته'}</b>${xBtn('ddel', '×', i)}</div></div>`).join(''));
+}
+document.addEventListener('input', ev => { if (ev.target.id === 'x-dd') document.getElementById('x-ddfa').textContent = ev.target.value ? fmtFull(new Date(ev.target.value + 'T00:00')) : ''; });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-x]'); if (!b) return;
+  const a = b.dataset.x, id = b.dataset.id;
+  if (a === 'rsend') { xQueue(xSummary(id === '1')); toast('تو صف ارسال رفت'); }
+  else if (a === 'w52start') { const n = Number(norm(xVal('x-base')).replace(/[^\d]/g, '')); if (!(n > 0 && n < 1e10)) return toast('مبلغ درست وارد کن'); X.w52 = { base: n, done: {} }; xSave(); x52(); }
+  else if (a === 'w52t') { if (X.w52.done[id]) delete X.w52.done[id]; else { X.w52.done[id] = 1; burst(); } xSave(); x52(); }
+  else if (a === 'w52reset') twoStep('w52reset', b, 'مطمئنی؟', () => { X.w52 = null; xSave(); x52(); });
+  else if (a === 'dadd') { const t = xVal('x-dt').slice(0, 60), d = xVal('x-dd'); if (!t || !d) return toast('اسم و تاریخ رو بزن'); X.days.push({ t, d }); xSave(); xDays(); }
+  else if (a === 'ddel') { X.days.splice(+id, 1); xSave(); xDays(); }
+});
+
+/* ===================== ۵۱ قابلیت جدید ===================== */
+const xN = v => { const n = Number(norm(v).replace(/[,٬\s]/g, '').replace(/٫/g, '.')); return Number.isFinite(n) ? n : NaN; };
+const faN = (n, d) => Number(n.toFixed(d || 0)).toLocaleString('fa-IR', { maximumFractionDigits: d || 0 });
+const toman = n => faN(n) + ' تومان';
+/* تاریخ شمسی ← میلادی */
+function jDate(s) {
+  const m = norm(s).replace(/\s/g, '').match(/^(1[34]\d\d)[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/); if (!m) return null;
+  const [jy, jm, jd] = m.slice(1).map(Number); if (jm < 1 || jm > 12 || jd < 1 || jd > (jm <= 6 ? 31 : 30)) return null;
+  const g = new Date(jy + 621, 2, 21, 12); g.setDate(g.getDate() + (jm <= 6 ? (jm - 1) * 31 : 186 + (jm - 7) * 30) + jd - 1);
+  for (const off of [0, -1, 1, -2, 2]) { const t = new Date(g); t.setDate(t.getDate() + off); const p = jParts(t); if (p[0] === jy && p[1] === jm && p[2] === jd) return t; }
+  return null;
+}
+const jParts = d => d.toLocaleDateString('en-US-u-ca-persian', { year: 'numeric', month: 'numeric', day: 'numeric' }).match(/\d+/g).map(Number).filter((_, i) => i < 3).reduce((a, v, i) => { a[[1, 2, 0][i]] = v; return a; }, []);
+const xUntil = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - midnight(new Date())) / 864e5);
+const leftText = n => n > 0 ? faN(n) + ' روز مونده' : n === 0 ? 'امروز 🔔' : faN(-n) + ' روز گذشته ⚠️';
+function nextYearly(s) {
+  const p = norm(s).replace(/\s/g, '').split(/[\/\-.]/).map(Number), y = jParts(new Date())[0];
+  for (const yy of [y, y + 1]) { const d = jDate(`${yy}/${p[1]}/${p[2]}`) || jDate(`${yy}/${p[1]}/${p[2] - 1}`); if (d && xUntil(d) >= 0) return xUntil(d); }
+  return null;
+}
+function faWords(n) {
+  if (n === 0) return 'صفر';
+  const o = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه', 'ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'],
+    t = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'], h = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'], u = ['', 'هزار', 'میلیون', 'میلیارد', 'هزار میلیارد'];
+  const three = x => [h[Math.floor(x / 100)], x % 100 < 20 ? o[x % 100] : [t[Math.floor(x % 100 / 10)], o[x % 10]].filter(Boolean).join(' و ')].filter(Boolean).join(' و ');
+  const out = [];
+  for (let i = 0; n > 0; i++, n = Math.floor(n / 1000)) if (n % 1000) out.unshift((i === 1 && n % 1000 === 1 ? '' : three(n % 1000) + ' ') + u[i]);
+  return out.map(x => x.trim()).join(' و ');
+}
+function xPass(len) { const c = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%*?', r = crypto.getRandomValues(new Uint32Array(len)); return Array.from(r, v => c[v % c.length]).join(''); }
+const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+
+/* ماشین‌حساب‌ها: [کلید، برچسب، نوع، پیش‌فرض] */
+const XC = {
+  interest: ['🏦', 'سود سپرده', [['a', 'مبلغ سپرده (تومان)'], ['r', 'سود سالانه ٪'], ['m', 'چند ماه', , 12]], v => [`سود ماهانه: ${toman(v.a * v.r / 1200)}`, `کل سود: ${toman(v.a * v.r / 1200 * v.m)}`]],
+  compound: ['📈', 'سود مرکب', [['a', 'سرمایهٔ اول'], ['p', 'واریز ماهانه', , 0], ['r', 'سود سالانه ٪'], ['y', 'چند سال']], v => { let s = v.a; const n = Math.min(600, Math.round(v.y * 12)); for (let i = 0; i < n; i++) s = s * (1 + v.r / 1200) + v.p; return [`آخرش: ${toman(s)}`, `پول خودت: ${toman(v.a + v.p * n)}`, `سود: ${toman(s - v.a - v.p * n)}`]; }],
+  inflation: ['🔥', 'اثر تورم', [['a', 'مبلغ امروز'], ['r', 'تورم سالانه ٪'], ['y', 'چند سال بعد']], v => [`برای همین خرید باید بدی: ${toman(v.a * (1 + v.r / 100) ** v.y)}`, `ارزش پولت به امروز: ${toman(v.a / (1 + v.r / 100) ** v.y)}`]],
+  discount: ['🏷️', 'تخفیف', [['a', 'قیمت'], ['r', 'تخفیف ٪'], ['r2', 'تخفیف دوم ٪', , 0]], v => { const p = v.a * (1 - v.r / 100) * (1 - v.r2 / 100); return [`قیمت نهایی: ${toman(p)}`, `سودت: ${toman(v.a - p)}`]; }],
+  vat: ['🧾', 'مالیات ارزش افزوده', [['a', 'مبلغ'], ['r', 'درصد مالیات', , 10]], v => [`با مالیات: ${toman(v.a * (1 + v.r / 100))}`, `مالیاتش: ${toman(v.a * v.r / 100)}`, `اگه مبلغ شامل مالیاته، اصلش: ${toman(v.a / (1 + v.r / 100))}`]],
+  rule: ['🥧', 'تقسیم حقوق ۵۰/۳۰/۲۰', [['a', 'حقوق ماهانه']], v => [`ضروری‌ها: ${toman(v.a * .5)}`, `دلخواه: ${toman(v.a * .3)}`, `پس‌انداز: ${toman(v.a * .2)}`]],
+  goal: ['🎯', 'هدف پس‌انداز', [['a', 'مبلغ هدف'], ['h', 'الان داری', , 0], ['m', 'تا چند ماه']], v => { const left = Math.max(0, v.a - v.h); return [`ماهی: ${toman(left / Math.max(1, v.m))}`, `روزی حدود: ${toman(left / Math.max(1, v.m * 30))}`]; }],
+  fuel: ['⛽', 'هزینهٔ بنزین سفر', [['k', 'مسافت (کیلومتر)'], ['c', 'مصرف در ۱۰۰ کیلومتر (لیتر)', , 8], ['p', 'قیمت هر لیتر'], ['n', 'چند نفر', , 1]], v => { const l = v.k * v.c / 100; return [`بنزین: ${faN(l, 1)} لیتر`, `هزینه: ${toman(l * v.p)}`, `سهم هر نفر: ${toman(l * v.p / Math.max(1, v.n))}`]; }],
+  gold: ['💍', 'قیمت طلا با اجرت', [['w', 'وزن (گرم)'], ['p', 'قیمت هر گرم'], ['o', 'اجرت ٪', , 15], ['s', 'سود فروشنده ٪', , 7], ['t', 'مالیات روی اجرت و سود ٪', , 10]], v => { const g = v.w * v.p, wage = g * v.o / 100, gain = (g + wage) * v.s / 100, tax = (wage + gain) * v.t / 100; return [`قیمت نهایی: ${toman(g + wage + gain + tax)}`, `طلای خام: ${toman(g)}`, `اجرت+سود+مالیات: ${toman(wage + gain + tax)}`]; }],
+  work: ['⌛', 'این خرید چند ساعت کاره؟', [['a', 'قیمت جنس'], ['i', 'درآمد ماهانه'], ['h', 'ساعت کار در ماه', , 190]], v => { const h = v.a / (v.i / v.h); return [`${faN(h, 1)} ساعت کار`, `حدود ${faN(h / 8, 1)} روز کاری`]; }],
+  cash: ['💳', 'نقدی یا قسطی؟', [['c', 'قیمت نقدی'], ['d', 'پیش‌پرداخت', , 0], ['q', 'هر قسط'], ['n', 'تعداد قسط'], ['r', 'تورم سالانه ٪', , 30]], v => { let pv = v.d; for (let i = 1; i <= Math.min(360, v.n); i++) pv += v.q / (1 + v.r / 1200) ** i; return [`جمع قسطی: ${toman(v.d + v.q * v.n)}`, `ارزشش به پول امروز: ${toman(pv)}`, pv < v.c ? '🟢 با این تورم، قسطی به‌صرفه‌تره' : '🔴 نقدی به‌صرفه‌تره']; }],
+  profit: ['💹', 'سود و ضرر فروش', [['b', 'قیمت خرید'], ['s', 'قیمت فروش'], ['f', 'هزینه‌های جانبی', , 0], ['n', 'تعداد', , 1]], v => { const p = (v.s - v.b) * v.n - v.f; return [`${p >= 0 ? 'سود' : 'ضرر'}: ${toman(Math.abs(p))}`, `درصد: ${faN(p / (v.b * v.n + v.f) * 100, 1)}٪`]; }],
+  overtime: ['🌙', 'اضافه‌کاری', [['a', 'حقوق پایهٔ ماهانه'], ['h', 'ساعت اضافه‌کاری'], ['m', 'ساعت کار ماهانه', , 220], ['k', 'ضریب', , 1.4]], v => [`هر ساعت: ${toman(v.a / v.m * v.k)}`, `جمع: ${toman(v.a / v.m * v.k * v.h)}`]],
+  power: ['💡', 'مصرف برق وسیله', [['w', 'توان (وات)'], ['h', 'ساعت در روز'], ['p', 'قیمت هر کیلووات‌ساعت']], v => { const k = v.w * v.h * 30 / 1000; return [`ماهی ${faN(k, 1)} کیلووات‌ساعت`, `هزینهٔ ماهانه: ${toman(k * v.p)}`]; }],
+  rent: ['🏠', 'تبدیل رهن و اجاره', [['d', 'رهن (تومان)'], ['e', 'اجارهٔ ماهانه', , 0], ['r', 'اجارهٔ هر ۱۰۰ میلیون رهن', , 3000000]], v => [`رهن کامل: ${toman(v.d + v.e / v.r * 1e8)}`, `اجارهٔ کامل: ${toman(v.e + v.d / 1e8 * v.r)}`]],
+  change: ['📊', 'درصد تغییر', [['a', 'عدد قبلی'], ['b', 'عدد جدید']], v => [`${v.b >= v.a ? 'رشد' : 'کاهش'}: ${faN(Math.abs(v.b - v.a) / v.a * 100, 2)}٪`, `اختلاف: ${faN(v.b - v.a)}`]],
+  words: ['🔤', 'مبلغ به حروف', [['a', 'مبلغ (تومان)']], v => v.a >= 1e15 ? null : [faWords(Math.floor(v.a)) + ' تومان', `به ریال: ${faN(Math.floor(v.a) * 10)} ریال`]],
+  bmi: ['⚖️', 'شاخص توده بدنی', [['w', 'وزن (کیلو)'], ['h', 'قد (سانتی‌متر)']], v => { const b = v.w / (v.h / 100) ** 2; return [`BMI: ${faN(b, 1)}`, b < 18.5 ? 'کمتر از محدودهٔ معمول' : b < 25 ? 'محدودهٔ معمول' : 'بیشتر از محدودهٔ معمول', 'برای بزرگسالانه و جای نظر پزشک رو نمی‌گیره.']; }],
+  age: ['🎂', 'سن دقیق', [['d', 'تاریخ تولد شمسی (۱۳۸۰/۰۵/۱۲)', 'date']], v => { const days = -xUntil(v.d); if (days < 0) return null; const n = jParts(new Date()), b = jParts(v.d); let y = n[0] - b[0], m = n[1] - b[1], d = n[2] - b[2]; if (d < 0) { m--; d += 30; } if (m < 0) { y--; m += 12; } return [`${faN(y)} سال و ${faN(m)} ماه و ${faN(d)} روز`, `${faN(days)} روز زندگی`]; }],
+  diff: ['📆', 'فاصلهٔ دو تاریخ', [['d', 'تاریخ اول (۱۴۰۵/۰۱/۰۱)', 'date'], ['e', 'تاریخ دوم', 'date']], v => { const n = Math.abs(Math.round((v.e - v.d) / 864e5)); return [`${faN(n)} روز`, `${faN(Math.floor(n / 7))} هفته و ${faN(n % 7)} روز`]; }]
+};
+function xCalcView(k) {
+  const [icon, name, f] = XC[k];
+  xOpen(name, f.map(([key, label, type, def]) => fld('c-' + key, label, `${type === 'date' ? 'dir="ltr" placeholder="1405/10/09"' : 'inputmode="decimal"'} ${def !== undefined ? `value="${def}"` : ''}`)).join('') + xBtn('crun:' + k, 'حساب کن', '', ' ') + '<div id="c-out"></div>');
+}
+function xCalcRun(k) {
+  const [, name, f, run] = XC[k], v = {};
+  for (const [key, label, type] of f) {
+    const raw = xVal('c-' + key); v[key] = type === 'date' ? jDate(raw) : xN(raw);
+    if (raw === '' || v[key] === null || (type !== 'date' && !(v[key] >= 0))) return toast('«' + label.split(' (')[0] + '» رو درست وارد کن');
+  }
+  const out = run(v);
+  if (!out || out.some(s => /ناعدد|∞|NaN|Infinity/.test(s))) return toast('عددها با هم جور نیستن');
+  XS.out = name + '\n' + out.join('\n');
+  document.getElementById('c-out').innerHTML = `<div class="insight">${out.map(esc).join('<br>')}</div>` + xShare();
+}
+const xShare = () => `<div class="line">${xBtn('copy', 'کپی', '', 'ghost sm')}${xTgReady() ? xBtn('tgsend', 'ارسال به تلگرام', '', 'ghost sm') : ''}</div>`;
+
+/* ابزارهای سریع */
+const XU = {
+  lottery: ['🎲', 'قرعه‌کشی', () => '<div class="field"><label for="u-list">هر گزینه تو یه خط</label><textarea id="u-list" rows="5"></textarea></div>' + xBtn('u:lottery', 'انتخاب کن', '', ' ')],
+  coin: ['🪙', 'شیر یا خط', () => xBtn('u:coin', 'بنداز', '', ' ')],
+  dice: ['🎯', 'تاس', () => xBtn('u:dice', 'بریز', '', ' ')],
+  pass: ['🔑', 'رمز قوی بساز', () => fld('u-len', 'طول رمز', 'inputmode="numeric" value="14"') + xBtn('u:pass', 'بساز', '', ' ')],
+  watch: ['⏱️', 'کرنومتر', () => xBtn('u:watch', XS.sw ? 'توقف' : 'شروع', '', ' ')],
+  timer: ['⏲️', 'تایمر برگشتی', () => fld('u-min', 'چند دقیقه؟', 'inputmode="decimal" value="5"') + xBtn('u:timer', XS.tm ? 'لغو' : 'شروع', '', ' ')],
+  count: ['🔢', 'شمارنده (صلوات، حرکت…)', () => xBtn('u:count', '+۱', '', ' ') + xBtn('u:czero', 'صفر کن', '', 'ghost')]
+};
+function xUtil(k) { xOpen(XU[k][1], XU[k][2]() + `<div id="u-out" style="font-size:30px;text-align:center;min-height:46px;margin-top:12px;word-break:break-all">${k === 'count' ? faN(X.count) : ''}</div>`); xTick(); }
+const uOut = t => { const e = document.getElementById('u-out'); if (e) e.textContent = t; };
+const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return faDig(String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')); };
+function xTick() {
+  if (XS.tm && Date.now() >= XS.tm) { XS.tm = 0; toast('⏰ تایمر تموم شد'); showNotif('تایمر', 'وقت تموم شد', 'xtm'); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); uOut('⏰'); }
+  if (XS.cur === 'u:watch' && XS.sw) uOut(clock(Date.now() - XS.sw));
+  if (XS.cur === 'u:timer' && XS.tm) uOut(clock(XS.tm - Date.now()));
+}
+setInterval(xTick, 500);
+function xUtilRun(k, btn) {
+  if (k === 'lottery') { const l = xVal('u-list').split('\n').map(s => s.trim()).filter(Boolean); if (l.length < 2) return toast('حداقل دو گزینه بنویس'); uOut('🎉 ' + l[rnd(l.length)]); burst(); }
+  else if (k === 'coin') uOut(rnd(2) ? 'شیر 🦁' : 'خط ➖');
+  else if (k === 'dice') uOut('⚀⚁⚂⚃⚄⚅'[rnd(6)]);
+  else if (k === 'pass') { const n = Math.min(40, Math.max(8, xN(xVal('u-len')) || 14)); uOut(xPass(n)); document.getElementById('u-out').style.userSelect = 'all'; }
+  else if (k === 'watch') { if (XS.sw) { uOut(clock(Date.now() - XS.sw)); XS.sw = 0; btn.textContent = 'شروع'; } else { XS.sw = Date.now(); btn.textContent = 'توقف'; xTick(); } }
+  else if (k === 'timer') { if (XS.tm) { XS.tm = 0; uOut(''); btn.textContent = 'شروع'; } else { const m = xN(xVal('u-min')); if (!(m > 0 && m <= 600)) return toast('دقیقه رو درست بزن'); XS.tm = Date.now() + m * 60000; btn.textContent = 'لغو'; xTick(); } }
+  else if (k === 'count' || k === 'czero') { X.count = k === 'czero' ? 0 : X.count + 1; xSave(); uOut(faN(X.count)); if (navigator.vibrate) navigator.vibrate(15); }
+}
+
+/* لیست‌های جدید: chk = تیک انجام، sum = جمع مبلغ، due = فیلد تاریخ، yearly = هر سال، every = هر چند روز */
+Object.assign(XL, {
+  subs: { g: 1, i: '🔁', n: 'اشتراک‌های ماهانه', sum: 'p', f: [['t', 'اسم (مثلاً اینترنت)'], ['p', 'ماهی چند؟', 'num']] },
+  cheque: { g: 1, i: '🧷', n: 'چک‌ها', sum: 'p', chk: 'پاس شد', due: 'd', f: [['t', 'بابت / طرف'], ['p', 'مبلغ', 'num'], ['d', 'سررسید (۱۴۰۵/۱۱/۰۱)', 'jdate']] },
+  warranty: { g: 1, i: '🛡️', n: 'گارانتی وسایل', due: 'd', f: [['t', 'وسیله'], ['d', 'پایان گارانتی', 'jdate']] },
+  car: { g: 1, i: '🚗', n: 'سرویس خودرو', due: 'd', f: [['t', 'کار (روغن، بیمه…)'], ['p', 'کیلومتر', 'num'], ['d', 'نوبت بعدی', 'jdate']] },
+  birth: { g: 1, i: '🎉', n: 'تولدها', due: 'd', yearly: 1, f: [['t', 'اسم'], ['d', 'تاریخ تولد (۱۳۸۰/۰۳/۰۵)', 'jdate']] },
+  lent: { g: 1, i: '🤲', n: 'امانت‌ها', chk: 'پس گرفتم', f: [['t', 'چی؟'], ['s', 'دست کیه؟']] },
+  books: { g: 1, i: '📚', n: 'کتاب‌ها', chk: 'خوندم', f: [['t', 'کتاب'], ['s', 'نویسنده / یادداشت']] },
+  movies: { g: 1, i: '🎬', n: 'فیلم و سریال', chk: 'دیدم', f: [['t', 'اسم'], ['s', 'یادداشت']] },
+  course: { g: 1, i: '🎓', n: 'دوره و مهارت', chk: 'تموم شد', f: [['t', 'دوره'], ['s', 'کجا / جلسه چندم']] },
+  wish: { g: 1, i: '🌠', n: 'آرزوی خرید', sum: 'p', chk: 'خریدم', f: [['t', 'چی؟'], ['p', 'قیمت', 'num']] },
+  travel: { g: 1, i: '🧳', n: 'چک‌لیست سفر', chk: 'برداشتم', f: [['t', 'وسیله']] },
+  ideas: { g: 1, i: '💡', n: 'بانک ایده', f: [['t', 'ایده'], ['s', 'توضیح', 'area']] },
+  exams: { g: 1, i: '📝', n: 'امتحان‌ها', chk: 'دادم', due: 'd', f: [['t', 'درس'], ['d', 'تاریخ', 'jdate']] },
+  plants: { g: 1, i: '🪴', n: 'آبیاری و کار تکراری', every: 'p', f: [['t', 'گلدون / کار'], ['p', 'هر چند روز؟', 'num']] },
+  meter: { g: 1, i: '📟', n: 'کنتور و قبض', diff: 'p', f: [['t', 'کنتور (برق، آب…)'], ['p', 'عدد کنتور', 'num']] },
+  clients: { g: 1, i: '🧑‍💼', n: 'سفارش مشتری‌ها', sum: 'p', chk: 'تحویل شد', f: [['t', 'مشتری'], ['p', 'مبلغ', 'num'], ['s', 'سفارش']] },
+  goals: { g: 1, i: '🏔️', n: 'هدف‌های سال', chk: 'رسیدم', f: [['t', 'هدف']] },
+  gifts: { g: 1, i: '🎁', n: 'ایدهٔ کادو', sum: 'p', chk: 'دادم', f: [['t', 'برای کی؟'], ['s', 'چی؟'], ['p', 'بودجه', 'num']] },
+  sport: { g: 1, i: '🏃', n: 'دفتر ورزش', week: 'p', f: [['t', 'ورزش'], ['p', 'دقیقه', 'num']] }
+});
+function xGen(k) {
+  const def = XL[k], l = xList(k).slice();
+  const left = i => def.due && i[def.due] ? (def.yearly ? nextYearly(i[def.due]) : (d => d ? xUntil(d) : null)(jDate(i[def.due]))) : null;
+  l.sort((a, b) => !!a.done - !!b.done || (def.due ? (left(a) ?? 1e9) - (left(b) ?? 1e9) : b.ts - a.ts));
+  let top = '';
+  if (def.sum) { const s = l.filter(i => !i.done).reduce((a, i) => a + (i[def.sum] || 0), 0); top = `<div class="insight">جمع${def.chk ? ' باقی‌مونده' : ''}: ${toman(s)}${k === 'subs' ? ' در ماه · ' + toman(s * 12) + ' در سال' : ''}</div>`; }
+  if (def.week) top = `<div class="insight">این هفته: ${faN(l.filter(i => Date.now() - i.ts < 7 * DAY).reduce((a, i) => a + (i[def.week] || 0), 0))} دقیقه</div>`;
+  const lines = [];
+  const rows = l.map(i => {
+    const sub = def.f.slice(1).map(([key, , type]) => { const v = i[key]; return v === '' || v === undefined || (type === 'num' && !v) ? '' : type === 'num' ? faN(v) : faDig(v); }).filter(Boolean);
+    const n = left(i); if (n !== null && !i.done) sub.push(leftText(n));
+    if (def.every) { const gone = i.last ? Math.floor((Date.now() - i.last) / DAY) : null; sub.push(gone === null || gone >= i[def.every] ? 'وقتشه 🔔' : faN(i[def.every] - gone) + ' روز دیگه'); }
+    if (def.diff) { const prev = xList(k).filter(o => o.t === i.t && o.ts < i.ts).pop(); if (prev) sub.push('مصرف: ' + faN(i[def.diff] - prev[def.diff])); }
+    if (def.week || def.diff) sub.push(fmtDay(new Date(i.ts)));
+    lines.push(`${i.done ? '✅' : '•'} ${i.t}${sub.length ? ' — ' + sub.join(' · ') : ''}`);
+    return xRow((i.done ? '<s>' + esc(i.t) + '</s>' : esc(i.t)), esc(sub.join(' · ')), (def.chk ? xBtn('chk:' + k, i.done ? '↩︎' : def.chk, i.id) : '') + (def.every ? xBtn('did:' + k, 'انجام شد', i.id) : '') + xBtn('del:' + k, '×', i.id));
+  }).join('');
+  XS.out = def.n + '\n' + lines.join('\n');
+  xOpen(def.n, top + def.f.map(xField).join('') + xBtn('add:' + k, 'اضافه کن', '', ' ') + (rows ? rows + xShare() : xEmpty('هنوز چیزی ثبت نشده.')));
+}
+
+/* ستاره، اخیر و جستجو */
+function xInfo(id) { for (const g of XTOOLS) for (const t of g[1]) if (t[2] === id) return t; return null; }
+const xGrid = l => `<div class="xgrid">${l.map(t => `<button data-x="open" data-id="${t[2]}" data-name="${t[1]}"><i>${t[0]}</i><span>${t[1]}</span></button>`).join('')}</div>`;
+function xHub() {
+  XS.cur = null;
+  const fav = Object.keys(X.fav).map(xInfo).filter(Boolean), recent = X.recent.map(r => xInfo(r.id)).filter(Boolean);
+  xOpen('جعبه‌ابزار', fld('x-find', '', 'placeholder="🔍 جستجوی ابزار…" autocomplete="off"') +
+    (fav.length ? `<div class="xsec"><div class="lbl">⭐ محبوب‌ها</div>${xGrid(fav)}</div>` : '') + (recent.length ? `<div class="xsec"><div class="lbl">🕘 اخیر</div>${xGrid(recent)}</div>` : '') +
+    XTOOLS.map(g => `<div class="xsec xall"><div class="lbl">${g[0]}</div>${xGrid(g[1])}</div>`).join(''));
+}
+function xGo(id) {
+  if (!xInfo(id)) return;
+  XS.cur = id; X.recent = [{ id }, ...X.recent.filter(r => r.id !== id)].slice(0, 4); xSave();
+  if (id.startsWith('list:')) xListView(id.slice(5)); else if (id.startsWith('c:')) xCalcView(id.slice(2)); else if (id.startsWith('u:')) xUtil(id.slice(2)); else XVIEW[id]();
+}
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'x-find') return;
+  const q = searchNorm(ev.target.value.trim());
+  document.querySelectorAll('#sheet .xsec').forEach(sec => {
+    if (!sec.classList.contains('xall')) { sec.hidden = !!q; return; }
+    let any = false; sec.querySelectorAll('[data-name]').forEach(b => { b.hidden = !!q && !searchNorm(b.dataset.name).includes(q); any = any || !b.hidden; }); sec.hidden = !any;
+  });
+});
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-x]'); if (!b) return;
+  const [a, k] = b.dataset.x.split(':'), id = b.dataset.id;
+  if (a === 'crun') xCalcRun(k);
+  else if (a === 'u') xUtilRun(k, b);
+  else if (a === 'chk' || a === 'did') { const i = xList(k).find(x => x.id === id); if (!i) return; if (a === 'chk') { i.done = !i.done; if (i.done) burst(); } else i.last = Date.now(); xSave(); xListView(k); }
+  else if (a === 'fav') { if (X.fav[XS.cur]) delete X.fav[XS.cur]; else X.fav[XS.cur] = 1; xSave(); b.textContent = X.fav[XS.cur] ? '⭐ تو محبوب‌هاست' : '☆ افزودن به محبوب‌ها'; }
+  else if (a === 'copy') { try { await navigator.clipboard.writeText(XS.out); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } }
+  else if (a === 'tgsend') { xQueue(XS.out.slice(0, 3000)); toast('تو صف ارسال رفت'); }
+});
+const XTOOLS = [
+  ['💰 پول', [['🧠', 'مشاور خرید', 'advisor'], ['🔁', 'بودجه انتقالی', 'rollover'], ['🪙', 'پس‌انداز خرد', 'round'], ['❓', 'دلیل خرج', 'why'], ['💎', 'دارایی‌ها', 'assets'], ['🏷️', 'مقایسه قیمت', 'list:price'], ['🧺', 'خرید هوشمند', 'smart'], ['🤝', 'دنگ', 'dongv'], ['🏦', 'قسط وام', 'loanv'], ['🚫', 'روز بدون خرج', 'nospend'], ['🐷', 'چالش ۵۲ هفته', 'w52'], ['🧮', 'ماشین حساب', 'calc']]],
+  ['📈 گزارش', [['📊', 'گزارش', 'report'], ['🎭', 'حال و خرج', 'mood'], ['🕓', 'خط زمان', 'timeline'], ['🏆', 'سال من', 'year'], ['📤', 'گزارش تلگرامی', 'send']]],
+  ['🎯 برنامه', [['🧩', 'پروژه مرحله‌ای', 'projects'], ['📏', 'قوانین من', 'list:rules'], ['🔔', 'یادآور', 'list:remind'], ['🎯', 'تمرکز عمیق', 'focus'], ['🌬️', 'تنفس', 'breath'], ['📓', 'دفتر سیاه', 'journal'], ['📷', 'عکس روزانه', 'photo'], ['⏳', 'روزشمار', 'days']]],
+  ['🏠 زندگی', [['👥', 'پیگیری آدم‌ها', 'list:follow'], ['📘', 'دفترچه راهنما', 'list:book'], ['📦', 'موجودی خونه', 'list:inv'], ['🍲', 'برنامه غذایی', 'list:meals'], ['❤️', 'سلامت', 'list:health'], ['🚨', 'اضطراری', 'emer']]],
+  ['🔐 امنیت', [['🔒', 'قفل برنامه', 'pin'], ['🗝️', 'گاوصندوق', 'vault'], ['🔕', 'سکوت و تلگرام', 'xset']]]
+];
+const C = k => [XC[k][0], XC[k][1], 'c:' + k], L = k => [XL[k].i, XL[k].n, 'list:' + k], U = k => [XU[k][0], XU[k][1], 'u:' + k];
+XTOOLS.push(
+  ['🧮 حساب‌وکتاب', ['interest', 'compound', 'inflation', 'discount', 'vat', 'rule', 'goal', 'cash', 'profit', 'change', 'words', 'work'].map(C)],
+  ['🛠️ کاربردی روزمره', ['gold', 'rent', 'fuel', 'power', 'overtime', 'age', 'diff', 'bmi'].map(C)],
+  ['💼 دفتر مالی', ['subs', 'cheque', 'clients', 'wish', 'gifts', 'meter'].map(L)],
+  ['🗂️ یادت نره', ['warranty', 'car', 'birth', 'exams', 'plants', 'lent', 'travel'].map(L)],
+  ['🌱 رشد و سرگرمی', ['goals', 'books', 'movies', 'course', 'ideas', 'sport'].map(L)],
+  ['⚡ ابزار سریع', ['lottery', 'coin', 'dice', 'pass', 'watch', 'timer', 'count'].map(U)]
+);
+const XVIEW = { advisor: () => xAdvisor(), rollover: xRollover, round: xRound, why: xWhy, assets: xAssets, smart: xSmart, dongv: () => xDong(), loanv: () => xLoan(), nospend: xNoSpend, report: () => xReport(7), mood: xMood, timeline: xTimeline, year: xYear, projects: xProjects, focus: xFocus, breath: xBreath, journal: xJournal, photo: xPhoto, emer: xEmer, pin: xPinSheet, vault: () => { XS.vault = null; xVault(); }, xset: xSettings, send: xSendView, w52: x52, calc: xCalc, days: xDays };
+function toolsCard() { return '<div class="card"><h2>جعبه‌ابزار m4l7ki</h2><button class="btn" data-x="hub">باز کردن ابزارها ✨</button></div>'; }
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'x-file' && ev.target.files[0]) xPhotoSave(ev.target.files[0]);
+  if (ev.target.id === 'x-silent') { X.silent = ev.target.checked; xSave(); toast(X.silent ? 'سکوت روشن شد' : 'سکوت خاموش شد'); }
+});
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest && ev.target.closest('[data-x]'); if (!b) return;
+  const [a, sub] = b.dataset.x.split(':'), id = b.dataset.id;
+  const item = k => xList(k).find(i => i.id === id), again = k => { xSave(); xListView(k); };
+  if (a === 'hub') xHub();
+  else if (a === 'open') xGo(id);
+  else if (a === 'add') xAdd(sub);
+  else if (a === 'del') twoStepX(b, () => { X.lists[sub] = xList(sub).filter(i => i.id !== id); again(sub); });
+  else if (a === 'tick') { const i = item('rules'), k = todayKey(); i.ok = i.ok || []; if (!i.ok.includes(k)) i.ok.push(k); again('rules'); }
+  else if (a === 'seen') { item('follow').last = Date.now(); again('follow'); }
+  else if (a === 'inc' || a === 'dec') { const i = item('inv'); i.p = Math.max(0, i.p + (a === 'inc' ? 1 : -1)); again('inv'); }
+  else if (a === 'advise') xAdvise();
+  else if (a === 'wait') { if (XS.adv) { X.wait.push({ id: uid(), t: XS.adv.t, p: XS.adv.p, ts: Date.now() }); XS.adv = null; xSave(); xAdvisor(); } }
+  else if (a === 'unwait') { X.wait = X.wait.filter(w => w.id !== id); xSave(); xAdvisor(); }
+  else if (a === 'roundon') { X.round = { step: +xVal('x-step') || 10000, since: midnight(new Date()).getTime() }; xSave(); xRound(); }
+  else if (a === 'roundoff') { X.round = null; xSave(); xRound(); }
+  else if (a === 'why') { X.why[id] = sub; xSave(); xWhy(); }
+  else if (a === 'report') xReport(+id);
+  else if (a === 'copyrep') { try { await navigator.clipboard.writeText(XS.rep); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } }
+  else if (a === 'jadd') { const t = xVal('x-j'); if (!t) return toast('یه چیزی بنویس'); X.journal.push({ id: uid(), t: t.slice(0, 3000), ts: Date.now() }); if (xSave()) xJournal(); }
+  else if (a === 'padd') { const t = xVal('x-t'), steps = xVal('x-s').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 30); if (!t || !steps.length) return toast('اسم و مرحله‌ها رو بنویس'); X.projects.push({ id: uid(), t: t.slice(0, 120), steps: steps.map(s => ({ t: s.slice(0, 200), done: false })) }); xSave(); xProjects(); }
+  else if (a === 'pdone') { const p = X.projects.find(x => x.id === id), s = p && p.steps.find(x => !x.done); if (s) s.done = true; xSave(); xProjects(); }
+  else if (a === 'pdel') twoStepX(b, () => { X.projects = X.projects.filter(x => x.id !== id); xSave(); xProjects(); });
+  else if (a === 'sadd') { const t = (XS.smart || [])[+id]; if (t) { addShop(t); xSmart(); } }
+  else if (a === 'aadd') { const q = xNum(xVal('x-q')); if (!q) return toast('مقدار رو وارد کن'); X.assets.push({ id: uid(), k: xVal('x-k'), q }); xSave(); xAssets(); }
+  else if (a === 'adel') twoStepX(b, () => { X.assets = X.assets.filter(x => x.id !== id); xSave(); xAssets(); });
+  else if (a === 'loan') xLoanCalc();
+  else if (a === 'dong') xDongCalc();
+  else if (a === 'fstart') xFocusStart(+id);
+  else if (a === 'fstop') { if (XS.armed || id === 'breath') xOverlayClose(); else { XS.armed = true; b.textContent = 'مطمئنی؟ دوباره بزن'; } }
+  else if (a === 'pick') document.getElementById('x-file').click();
+  else if (a === 'phdel') twoStepX(b, () => { try { localStorage.setItem(PHKEY, JSON.stringify(xPhotos().filter(p => p.k !== id))); } catch (e) {} xPhoto(); });
+  else if (a === 'vopen') { const p = xVal('x-pw'); if (p.length < 4) return toast('رمز حداقل ۴ حرف باشه'); xVaultOpen(p); }
+  else if (a === 'vadd') { const t = xVal('x-t'), s = xVal('x-s'); if (!t || !s || !XS.vault) return toast('عنوان و متن رو بنویس'); XS.vault.push({ t, s }); xVaultSave(); }
+  else if (a === 'vdel') twoStepX(b, () => { XS.vault.splice(+id, 1); xVaultSave(); });
+  else if (a === 'vlock') { XS.vault = null; xVault(); }
+  else if (a === 'forgot') xForgot();
+  else if (a === 'rclose') { const o = document.getElementById('xpin'); if (o) o.remove(); if (X.pin) xLock(); }
+  else if (a === 'rcode') xRecover(xVal('x-code'));
+  else if (a === 'radm') { try { await decryptBackup(licVault(), xVal('x-adm').toLowerCase()); xResetPw(); } catch (e) { toast('رمز اشتباهه'); } }
+  else if (a === 'pinon') { const p = norm(xVal('x-pin')); if (!/^\d{4,8}$/.test(p)) return toast('رمز ۴ تا ۸ رقم'); if (p !== norm(xVal('x-pin2'))) return toast('دو تا رمز یکی نیستن'); const salt = uid(); X.pin = { salt, hash: await xHash(p, salt) }; xSave(); closeSheet(); toast('قفل روشن شد 🔒'); }
+  else if (a === 'pinoff') { if (await xHash(norm(xVal('x-pin')), X.pin.salt) !== X.pin.hash) return toast('رمز اشتباهه'); X.pin = null; xSave(); closeSheet(); toast('قفل خاموش شد'); }
+  else if (a === 'unlock') toast('رمز اشتباهه');
+  else if (a === 'tgonly') { X.tgOnly = id; xSave(); xSettings(); }
+  else if (a === 'echk') { X.emer[+id].done = !X.emer[+id].done; xSave(); xEmer(); }
+  else if (a === 'eadd') { const t = xVal('x-t'); if (t) { X.emer.push({ t: t.slice(0, 80), done: false }); xSave(); xEmer(); } }
+});
+function twoStepX(btn, action) { if (btn.dataset.armed) return action(); btn.dataset.armed = '1'; btn.textContent = 'مطمئنی؟'; setTimeout(() => { delete btn.dataset.armed; btn.textContent = btn.dataset.x.startsWith('pdel') ? 'حذف پروژه' : btn.dataset.x.startsWith('phdel') ? 'حذف' : '×'; }, 3000); }
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+.xbody{display:flex;flex-direction:column;gap:12px}
+.xbody textarea,.xbody select{width:100%}
+.xgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.xgrid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;border:1px solid var(--line);background:var(--s2);color:var(--ink);font-size:11px;animation:xin .35s both;transition:transform .15s,border-color .15s}
+.xgrid button:active{transform:scale(.94);border-color:var(--gold)}
+.xgrid i{font-style:normal;font-size:22px}
+@keyframes xin{from{opacity:0;transform:translateY(10px)}}
+#xover,#xpin{position:fixed;inset:0;z-index:200;background:#0A0A0B;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px}
+.xgrid button[hidden],.xsec[hidden]{display:none!important}.x52{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:10px 0}.x52 button{padding:8px 0;border-radius:10px;border:1px solid #444;background:none;color:inherit;font:inherit}.x52 button.on{background:var(--gold,#d4af37);color:#111;border-color:transparent}#xpin{z-index:300;overflow:auto}#xpin .xbody{width:100%;max-width:420px}#xpin textarea{width:100%}#xpin img{width:90px}#xpin input{text-align:center;font-size:24px;letter-spacing:8px;width:200px}
+.xclock{font-size:64px;font-weight:800;color:var(--gold2);direction:ltr}
+.breath{width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,var(--gold2),var(--gold) 60%,transparent 72%);animation:breath 14s ease-in-out infinite}
+@keyframes breath{0%{transform:scale(.5)}28%,57%{transform:scale(1.15)}100%{transform:scale(.5)}}
+.xphotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.xphotos figure{margin:0}.xphotos img{width:100%;border-radius:12px;display:block}.xphotos figcaption{font-size:10px;color:var(--mut)}
+</style>`);
 
 /* ---------- splash ---------- */
 function splash() {
