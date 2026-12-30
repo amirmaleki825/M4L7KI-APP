@@ -391,3 +391,36 @@ body[data-dir=prev] #app.enter{animation:slin2 .38s cubic-bezier(.2,.9,.2,1)}
 .chl[open] summary{margin-bottom:8px}
 .chl .task{display:flex;align-items:center;gap:10px;padding:5px 0}
 .chl .line{margin-top:8px}
+
+/* ---------- طراحی ۲: برش مورب لوگو (طلایی و نقره‌ای) ---------- */
+:root{--silver:#9EA2A8;--mut:#A39E91;--slant:-32deg}
+body{font-size:14px}
+.lbl,.field label,.meta{font-size:12px}
+.hint{font-size:11.5px;line-height:1.8}
+.stat b{font-size:17px}
+.card{border-radius:14px;border-color:#232327}
+.card::after{content:none}
+.card h2{font-size:14px;justify-content:flex-start;gap:9px}
+.card h2::before{content:"";width:3px;height:15px;flex:none;background:linear-gradient(var(--gold2),var(--gold));transform:skewX(var(--slant));border-radius:1px}
+.card h2>a,.card h2>button,.card h2>span:last-child:not(:first-child){margin-inline-start:auto}
+.card.hero{border-radius:24px;border:0;padding:22px 20px;
+  background:
+    linear-gradient(122deg,transparent 46%,rgba(240,210,122,.6) 46.3% 47.5%,transparent 47.8%,transparent 53%,rgba(158,162,168,.3) 53.3% 62%,transparent 62.3%) left top/112px 104px no-repeat,
+    linear-gradient(160deg,#221C0E 0%,#121114 62%);
+  box-shadow:inset 0 0 0 1px rgba(212,175,55,.34),0 14px 34px rgba(0,0,0,.45)}
+.card.hero .stats{border-top:1px solid rgba(212,175,55,.22);padding-top:14px}
+.card.hero .stat{align-items:center;text-align:center}
+.card.hero .stat+.stat{border-inline-start:1px solid rgba(158,162,168,.22)}
+.card.hero .insight{text-align:center}
+.empty{line-height:1.9;padding:6px 8px}
+.btn{border-radius:11px}
+.gate{gap:10px}
+.gate img{width:150px;border-radius:0}
+.gate h2{font-size:17px;justify-content:center}
+.gate .devid{width:100%;position:relative;border:0;border-radius:14px;padding:16px 10px;font-size:26px;
+  background:linear-gradient(122deg,transparent 80%,rgba(158,162,168,.2) 80.3% 85%,transparent 85.3%),#1A170F;
+  box-shadow:inset 0 0 0 1px rgba(212,175,55,.55)}
+.botbox{width:100%;display:flex;flex-direction:column;gap:9px;margin-top:10px;padding-top:16px;border-top:1px solid rgba(212,175,55,.22)}
+.botbox h3{margin:0 0 3px;font-size:13px;color:var(--silver);font-weight:700}
+.botbox a.btn{text-decoration:none;text-align:center;display:block;width:100%;padding:11px 12px}
+.botbox .btn.sm{border-color:transparent;color:var(--silver);font-weight:500;padding:4px}
