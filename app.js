@@ -2357,7 +2357,7 @@ document.addEventListener('click', ev => {
 
 /* ===================== جعبه‌ابزار m4l7ki ===================== */
 const XKEY = 'm4l7ki.x', PHKEY = 'm4l7ki.ph';
-const XDEF = { lists: {}, why: {}, wait: [], hist: {}, journal: [], projects: [], vault: null, vpw: null, pin: null, usedR: {}, silent: false, tgOnly: '', fav: {}, recent: [], count: 0, nightly: false, nightAt: '', w52: null, days: [], round: null, assets: [], focus: [], fired: {}, emer: null };
+const XDEF = { lists: {}, why: {}, wait: [], hist: {}, journal: [], projects: [], vault: null, vpw: null, pin: null, usedR: {}, silent: false, tgOnly: '', fav: {}, sms: {}, smsAuto: false, smsSince: 0, qs: [], recent: [], count: 0, nightly: false, nightAt: '', w52: null, days: [], round: null, assets: [], focus: [], fired: {}, emer: null };
 let X = JSON.parse(JSON.stringify(XDEF)), XS = {};
 function xClean(r) {
   const o = JSON.parse(JSON.stringify(XDEF));
@@ -2969,11 +2969,113 @@ document.addEventListener('click', async ev => {
   else if (a === 'copy') { try { await navigator.clipboard.writeText(XS.out); toast('کپی شد'); } catch (e) { toast('کپی نشد'); } }
   else if (a === 'tgsend') { xQueue(XS.out.slice(0, 3000)); toast('تو صف ارسال رفت'); }
 });
+/* ---------- ثبت از پیامک بانک (متن پیست می‌شه؛ برنامه خودش پیامک‌ها رو نمی‌خونه) ---------- */
+function xSmsParse(text) {
+  const t = String(text || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[٬،]/g, ',').replace(/[−–]/g, '-');
+  if (/رمز\s*(پویا|دوم|یکبار)|کد تایید|کد تأیید/.test(t)) return null;
+  const out = /برداشت|خرید|کسر|پرداخت|کارمزد|انتقال از/, inn = /واریز|دریافت|سود سپرده|انتقال به حساب شما/, skip = /مانده|موجودی|^\s*(حساب|کارت|شماره|از کارت|به کارت|پیگیری|مرجع|کد)/;
+  let best = null;
+  for (const raw of t.split(/\n|؛/)) {
+    /* تاریخ، ساعت و شماره کارت مبلغ نیستن */
+    const line = raw.replace(/\d+(?:-\d+){2,}/g, ' ').replace(/\d{4}[\- ]?\d{2}[\d*]{2}[\- ]?[\d*]{4}[\- ]?\d{4}/g, ' ').replace(/(?<![\d,])(\d{2,4}\/)?\d{1,2}\/\d{1,2}(?![\d,])/g, ' ').replace(/(?<![\d,])(\d{4}[\-_])?\d{1,2}:\d\d(:\d\d)?/g, ' ');
+    if (skip.test(line)) continue;
+    const re = /([+\-])?\s*(\d{1,3}(?:,\d{3})+|\d{5,13})(?![\d\/*])\s*([+\-])?/g; let m;
+    while ((m = re.exec(line))) {
+      if (/[\d\/*.]/.test(line[m.index - 1] || '')) continue;
+      const sign = m[1] || m[3] || '', key = /مبلغ/.test(line) || out.test(line) || inn.test(line);
+      const score = (sign ? 4 : 0) + (key ? 3 : 0) + (m[2].includes(',') ? 2 : 0);
+      if (score >= 2 && (!best || score > best.score)) best = { score, sign, raw: Number(m[2].replace(/,/g, '')), line };
+    }
+  }
+  if (!best || !(best.raw > 0)) return null;
+  const type = best.sign === '+' ? 'in' : best.sign === '-' ? 'out' : out.test(best.line) ? 'out' : inn.test(best.line) ? 'in' : out.test(t) ? 'out' : inn.test(t) ? 'in' : null;
+  if (!type) return null;
+  const amt = Math.round(/تومان|تومن/.test(best.line) ? best.raw : best.raw / 10);
+  const bank = (t.match(/بانک\s+[\u0600-\u06FF]+/) || [''])[0];
+  let ts = Date.now();
+  const d = t.match(/(?<![\d,\/])((?:1[34]|0)\d\d?\/\d{1,2}\/\d{1,2})(?:\D{0,4}(\d{1,2}):(\d\d))?/);
+  if (d) { const g = jDate(/^0\d\//.test(d[1]) ? '14' + d[1] : d[1]); if (g) { g.setHours(+(d[2] || 12), +(d[3] || 0), 0, 0); if (g.getTime() <= Date.now() + DAY) ts = g.getTime(); } }
+  let h = 0; for (const c of t.replace(/\s/g, '')) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return { type, amt, bank, ts, h: 's' + h, dated: !!d };
+}
+/* ---------- ثبت خودکار: فقط تو برنامهٔ اندروید و با اجازهٔ کاربر ---------- */
+const xSmsNative = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BankSms;
+let xSmsBusy = false;
+async function xSmsScan() {
+  const n = xSmsNative(); if (!n || !X.smsAuto || xSmsBusy) return;
+  xSmsBusy = true;
+  try {
+    const r = await n.read({ since: X.smsSince }); let added = 0;
+    for (const m of (r && r.items) || []) {
+      X.smsSince = Math.max(X.smsSince, m.date);
+      const p = xSmsParse(m.body); if (!p || X.sms[p.h]) continue;
+      const e = { id: uid(), ts: p.dated ? p.ts : Math.min(m.date, Date.now()), type: p.type, amt: p.amt, cat: p.type === 'in' ? 'in' : 'other', note: ('پیامک ' + p.bank).trim() };
+      X.sms[p.h] = 1; addEntry(e); tgPush(tgLine(e)); added++;
+    }
+    xSave(); if (added) toast(faN(added) + ' تراکنش از پیامک ثبت شد ✅');
+  } catch (e) {} finally { xSmsBusy = false; }
+}
+async function xSmsAuto(on) {
+  if (!on) { X.smsAuto = false; xSave(); return xSms(); }
+  const n = xSmsNative(); if (!n) return;
+  let ok = false; try { ok = (await n.enable()).granted; } catch (e) {}
+  if (!ok) { xSms(); return toast('اجازه داده نشد. راهنمای زیر دکمه رو ببین'); }
+  X.smsAuto = true; X.smsSince = Date.now() - 86400000; xSave(); xSms(); toast('ثبت خودکار روشن شد ✅'); xSmsScan();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) xSmsScan(); });
+setInterval(xSmsScan, 30000); setTimeout(xSmsScan, 3000);
+const xSmsAutoBox = () => xSmsNative()
+  ? `<div class="sw"><label for="x-smsauto">ثبت خودکار پیامک‌های بانک</label><input id="x-smsauto" type="checkbox" ${X.smsAuto ? 'checked' : ''}></div><p class="hint">برنامه فقط پیامک‌های بانکی (برداشت، واریز، مانده) رو روی همین گوشی می‌خونه. هر وقت باز باشه یا بازش کنی ثبت می‌شن. اگه اجازه نداد: تنظیمات گوشی ← برنامه‌ها ← M4L7KI ← سه‌نقطه ← «اجازهٔ تنظیمات محدود»، بعد دوباره روشنش کن.</p>`
+  : '<p class="hint">ثبت خودکار فقط تو نسخهٔ نصبی اندروید کار می‌کنه.</p>';
+document.addEventListener('change', ev => { if (ev.target.id === 'x-smsauto') xSmsAuto(ev.target.checked); });
+function xSms() {
+  XS.sms = null;
+  xOpen('ثبت از پیامک بانک', xSmsAutoBox() + '<p class="hint">متن پیامک رو کپی کن و اینجا پیست کن. قبل از ثبت، مبلغ رو بهت نشون می‌ده. مبلغ‌ها ریال فرض می‌شن و به تومان تبدیل می‌شن.</p><div class="field"><label for="x-sms">متن پیامک</label><textarea id="x-sms" rows="6"></textarea></div>' + xBtn('smsread', 'بخون', '', ' ') + '<div id="x-smsout"></div>');
+}
+function xSmsShow() {
+  const p = xSmsParse(xVal('x-sms')), o = document.getElementById('x-smsout'); XS.sms = p;
+  if (!p) { o.innerHTML = '<div class="insight">نتونستم مبلغ و نوعش رو تشخیص بدم. دستی ثبتش کن.</div>'; return; }
+  o.innerHTML = `<div class="insight">${p.type === 'in' ? '🟢 واریزی' : '🔴 خرج'}${p.bank ? ' · ' + esc(p.bank) : ''}<br>${fmtDay(new Date(p.ts))}${X.sms[p.h] ? '<br>⚠️ این پیامک قبلاً ثبت شده.' : ''}</div>` +
+    fld('x-smsamt', 'مبلغ (تومان)', `inputmode="numeric" value="${p.amt}"`) + (p.type === 'out' ? xSel('x-smscat', 'دسته', CATS.map(c => [c.id, c.name])) : '') + xBtn('smssave', 'ثبت کن', '', ' ');
+}
+function xSmsSave() {
+  const p = XS.sms; if (!p) return;
+  const amt = xNum(xVal('x-smsamt')); if (!amt) return toast('مبلغ رو درست وارد کن');
+  const e = { id: uid(), ts: p.ts, type: p.type, amt, cat: p.type === 'in' ? 'in' : xVal('x-smscat') || 'other', note: ('پیامک ' + p.bank).trim() };
+  X.sms[p.h] = 1; xSave(); addEntry(e); tgPush(tgLine(e)); XS.sms = null; burst(); xSms(); toast('ثبت شد ✅');
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-x]'); if (!b) return;
+  if (b.dataset.x === 'smsread') xSmsShow();
+  else if (b.dataset.x === 'smssave') { const p = XS.sms; if (p && X.sms[p.h]) twoStepX(b, xSmsSave); else xSmsSave(); }
+});
+/* ---------- خرید و رفت‌وآمد: لینک به سرویس‌های رسمی، بدون گرفتن رمز کاربر ---------- */
+const XSHOP = { torob: ['ترب', 'https://torob.com/search/?query='], digi: ['دیجی‌کالا', 'https://www.digikala.com/search/?q='], basalam: ['باسلام', 'https://basalam.com/s?q='], divar: ['دیوار شیراز', 'https://divar.ir/s/shiraz?q='] };
+const XGO = [['🚕', 'اسنپ', 'https://app.snapp.taxi/'], ['🚖', 'تپسی', 'https://app.tapsi.cab/'], ['🍔', 'اسنپ‌فود', 'https://snappfood.ir/'], ['✈️', 'علی‌بابا (بلیط)', 'https://www.alibaba.ir/']];
+const xLink = (href, label, attrs) => `<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="${href}" target="_blank" rel="noopener" ${attrs || ''}>${label}</a>`;
+function xShopView() {
+  xOpen('خرید و رفت‌وآمد', fld('x-shq', 'دنبال چی می‌گردی؟', 'placeholder="مثلاً هدفون بلوتوث" autocomplete="off"') +
+    Object.keys(XSHOP).map(k => xLink(XSHOP[k][1], '🔎 جستجو در ' + XSHOP[k][0], `data-shop="${k}"`)).join('') +
+    (X.qs.length ? '<div class="lbl">جستجوهای اخیر</div><div class="filters">' + X.qs.map((q, i) => `<button class="fchip" data-x="shq" data-id="${i}">${esc(q.q)}</button>`).join('') + '</div>' : '') +
+    '<div class="lbl">رفت‌وآمد، غذا، سفر</div>' + XGO.map(g => xLink(g[2], g[0] + ' ' + g[1])).join('') +
+    '<p class="hint">خرید و پرداخت تو سایت خودشون انجام می‌شه. بعدش خرجش رو تو برنامه ثبت کن.</p>');
+}
+document.addEventListener('click', ev => {
+  const a = ev.target.closest && ev.target.closest('a[data-shop]');
+  if (a) {
+    const q = xVal('x-shq').slice(0, 80);
+    if (!q) { ev.preventDefault(); return toast('اول اسم جنس رو بنویس'); }
+    a.href = XSHOP[a.dataset.shop][1] + encodeURIComponent(q);
+    X.qs = [{ q }, ...X.qs.filter(x => x.q !== q)].slice(0, 6); xSave(); return;
+  }
+  const b = ev.target.closest && ev.target.closest('[data-x="shq"]');
+  if (b && X.qs[+b.dataset.id]) document.getElementById('x-shq').value = X.qs[+b.dataset.id].q;
+});
 const XTOOLS = [
-  ['💰 پول', [['🧠', 'مشاور خرید', 'advisor'], ['🔁', 'بودجه انتقالی', 'rollover'], ['🪙', 'پس‌انداز خرد', 'round'], ['❓', 'دلیل خرج', 'why'], ['💎', 'دارایی‌ها', 'assets'], ['🏷️', 'مقایسه قیمت', 'list:price'], ['🧺', 'خرید هوشمند', 'smart'], ['🤝', 'دنگ', 'dongv'], ['🏦', 'قسط وام', 'loanv'], ['🚫', 'روز بدون خرج', 'nospend'], ['🐷', 'چالش ۵۲ هفته', 'w52'], ['🧮', 'ماشین حساب', 'calc']]],
+  ['💰 پول', [['📩', 'ثبت از پیامک بانک', 'sms'], ['🧠', 'مشاور خرید', 'advisor'], ['🔁', 'بودجه انتقالی', 'rollover'], ['🪙', 'پس‌انداز خرد', 'round'], ['❓', 'دلیل خرج', 'why'], ['💎', 'دارایی‌ها', 'assets'], ['🏷️', 'مقایسه قیمت', 'list:price'], ['🧺', 'خرید هوشمند', 'smart'], ['🤝', 'دنگ', 'dongv'], ['🏦', 'قسط وام', 'loanv'], ['🚫', 'روز بدون خرج', 'nospend'], ['🐷', 'چالش ۵۲ هفته', 'w52'], ['🧮', 'ماشین حساب', 'calc']]],
   ['📈 گزارش', [['📊', 'گزارش', 'report'], ['🎭', 'حال و خرج', 'mood'], ['🕓', 'خط زمان', 'timeline'], ['🏆', 'سال من', 'year'], ['📤', 'گزارش تلگرامی', 'send']]],
   ['🎯 برنامه', [['🧩', 'پروژه مرحله‌ای', 'projects'], ['📏', 'قوانین من', 'list:rules'], ['🔔', 'یادآور', 'list:remind'], ['🎯', 'تمرکز عمیق', 'focus'], ['🌬️', 'تنفس', 'breath'], ['📓', 'دفتر سیاه', 'journal'], ['📷', 'عکس روزانه', 'photo'], ['⏳', 'روزشمار', 'days']]],
-  ['🏠 زندگی', [['👥', 'پیگیری آدم‌ها', 'list:follow'], ['📘', 'دفترچه راهنما', 'list:book'], ['📦', 'موجودی خونه', 'list:inv'], ['🍲', 'برنامه غذایی', 'list:meals'], ['❤️', 'سلامت', 'list:health'], ['🚨', 'اضطراری', 'emer']]],
+  ['🏠 زندگی', [['🛍️', 'خرید و رفت‌وآمد', 'shop'], ['👥', 'پیگیری آدم‌ها', 'list:follow'], ['📘', 'دفترچه راهنما', 'list:book'], ['📦', 'موجودی خونه', 'list:inv'], ['🍲', 'برنامه غذایی', 'list:meals'], ['❤️', 'سلامت', 'list:health'], ['🚨', 'اضطراری', 'emer']]],
   ['🔐 امنیت', [['🔒', 'قفل برنامه', 'pin'], ['🗝️', 'گاوصندوق', 'vault'], ['🔕', 'سکوت و تلگرام', 'xset']]]
 ];
 const C = k => [XC[k][0], XC[k][1], 'c:' + k], L = k => [XL[k].i, XL[k].n, 'list:' + k], U = k => [XU[k][0], XU[k][1], 'u:' + k];
@@ -2985,7 +3087,7 @@ XTOOLS.push(
   ['🌱 رشد و سرگرمی', ['goals', 'books', 'movies', 'course', 'ideas', 'sport'].map(L)],
   ['⚡ ابزار سریع', ['lottery', 'coin', 'dice', 'pass', 'watch', 'timer', 'count'].map(U)]
 );
-const XVIEW = { advisor: () => xAdvisor(), rollover: xRollover, round: xRound, why: xWhy, assets: xAssets, smart: xSmart, dongv: () => xDong(), loanv: () => xLoan(), nospend: xNoSpend, report: () => xReport(7), mood: xMood, timeline: xTimeline, year: xYear, projects: xProjects, focus: xFocus, breath: xBreath, journal: xJournal, photo: xPhoto, emer: xEmer, pin: xPinSheet, vault: () => { XS.vault = null; xVault(); }, xset: xSettings, send: xSendView, w52: x52, calc: xCalc, days: xDays };
+const XVIEW = { advisor: () => xAdvisor(), rollover: xRollover, round: xRound, why: xWhy, assets: xAssets, smart: xSmart, dongv: () => xDong(), loanv: () => xLoan(), nospend: xNoSpend, report: () => xReport(7), mood: xMood, timeline: xTimeline, year: xYear, projects: xProjects, focus: xFocus, breath: xBreath, journal: xJournal, photo: xPhoto, emer: xEmer, pin: xPinSheet, vault: () => { XS.vault = null; xVault(); }, xset: xSettings, sms: xSms, shop: xShopView, send: xSendView, w52: x52, calc: xCalc, days: xDays };
 function toolsCard() { return '<div class="card"><h2>جعبه‌ابزار m4l7ki</h2><button class="btn" data-x="hub">باز کردن ابزارها ✨</button></div>'; }
 document.addEventListener('change', ev => {
   if (ev.target.id === 'x-file' && ev.target.files[0]) xPhotoSave(ev.target.files[0]);
