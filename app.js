@@ -2112,7 +2112,7 @@ function lockScreen() {
   l.innerHTML = `<div class="gate">${tgBtn('corner')}<img src="logo.png" alt=""><h2>${why}</h2>
     <p class="hint">این «کد دستگاه» رو برای فروشنده بفرست:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button><p class="hint">روی کد بزن تا کپی بشه</p>
     <textarea id="lickey" rows="3" dir="ltr" placeholder="کد فعال‌سازی رو اینجا پیست کن"></textarea>
-    <button class="btn" data-a="licgo">فعال‌سازی</button><button class="lnk adm" data-a="admin">مدیریت</button></div>`;
+    <button class="btn" data-a="licgo">فعال‌سازی</button>${botBtns()}<button class="lnk adm" data-a="admin">مدیریت</button></div>`;
 }
 const u64 = u8 => b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const un64 = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
@@ -2171,9 +2171,9 @@ async function copyText(t) {
   toast(ok ? 'کپی شد ✓' : 'کپی نشد؛ دستی انتخابش کن');
 }
 function licCard() {
-  if (LIC.owner) return '<div class="card"><h2>پنل مدیریت</h2><button class="btn ghost" data-a="admin">ورود به پنل (ساخت کد برای مشتری)</button></div>';
+  if (LIC.owner) return '<div class="card"><h2>پنل مدیریت</h2><button class="btn ghost" data-a="admin">ورود به پنل (ساخت کد برای مشتری)</button>' + botBtns() + '</div>';
   return `<div class="card"><h2>اعتبار برنامه</h2><p class="hint">${licLeft()}</p><p class="hint">کد دستگاه:</p><button class="devid" data-a="copyid" dir="ltr">${LIC.id}</button>
-    <textarea id="lickey2" rows="2" dir="ltr" placeholder="کد تمدید"></textarea><div class="line"><button class="btn" data-a="licgo2">تمدید</button><button class="lnk adm" data-a="admin">مدیریت</button></div></div>`;
+    <textarea id="lickey2" rows="2" dir="ltr" placeholder="کد تمدید"></textarea><div class="line"><button class="btn" data-a="licgo2">تمدید</button><button class="lnk adm" data-a="admin">مدیریت</button></div>${botBtns()}</div>`;
 }
 document.addEventListener('click', async ev => {
   const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
@@ -2284,6 +2284,13 @@ document.body.classList.toggle('hideamt', hideAmt);
 
 /* ---------- پشتیبانی در تلگرام ---------- */
 var SUPPORT_ID = 'm4l7ki';
+var BOT_ID = 'm4l7ki_sync_bot';
+const botBtns = () => `<div class="botbox"><h3>🤖 ربات و پشتیبانی</h3>
+  <a class="btn" href="https://t.me/${BOT_ID}?start=buy" target="_blank" rel="noopener">🛒 خرید اشتراک و گرفتن کد</a>
+  <a class="btn ghost" href="https://t.me/${BOT_ID}?start=group" target="_blank" rel="noopener">👥 عضویت گروه و تست رایگان</a>
+  <a class="btn ghost" href="https://t.me/${SUPPORT_ID}" target="_blank" rel="noopener">💬 پیام به پشتیبانی</a>
+  <button class="btn ghost sm" data-a="copybot">کپی آیدی ربات: <bdi dir="ltr">@${BOT_ID}</bdi></button>
+  <button class="btn ghost sm" data-a="copysup">کپی آیدی پشتیبانی: <bdi dir="ltr">@${SUPPORT_ID}</bdi></button></div>`;
 const TGICO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4L3 11l6 2 2 6 3-4 5 4 2-15zM9 13l8-6-6 8"/></svg>';
 const tgBtn = cls => SUPPORT_ID ? `<button class="ib sup ${cls || ''}" data-a="support" aria-label="ارتباط با پشتیبان">${TGICO}</button>` : '';
 function supportSheet() {
@@ -2330,6 +2337,7 @@ document.addEventListener('click', ev => {
   const addList = (title, items) => { (D.plan.lists = D.plan.lists || []).unshift({ id: uid(), title, open: true, items: items.map(t => ({ t, done: false })) }); persist(); render(); };
   if (a === 'support') supportSheet();
   else if (a === 'copysup') copyText('@' + SUPPORT_ID);
+  else if (a === 'copybot') copyText('@' + BOT_ID);
   else if (a === 'cardnew') cardSheet();
   else if (a === 'cardedit') cardSheet(id);
   else if (a === 'cardsave') {
