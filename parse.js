@@ -4,7 +4,7 @@ const MUL={'هزار':1e3,'میلیون':1e6,'ملیون':1e6,'میلیارد':1
 const UNIT_T=['تومن','تومان','تومانی','تومنی'];
 const CATS=[
  {id:'food',name:'غذا و خوراک',pct:35,kw:['غذا','نهار','ناهار','شام','صبحانه','رستوران','پیتزا','ساندویچ','ساندویج','کباب','نون','نان','سوپرمارکت','سوپر مارکت','میوه','خوراک','خرید خونه','تخم مرغ','برنج','گوشت','مرغ','لبنیات','فست فود','کافه ناهار']},
- {id:'transport',name:'رفت‌وآمد',pct:12,kw:['تاکسی','اسنپ','تپسی','مترو','اتوبوس','بنزین','کرایه','آژانس','ماشین','بلیط']},
+ {id:'transport',name:'رفت‌وآمد',pct:12,kw:['تاکسی','اسنپ','تپسی','مترو','اتوبوس','بنزین','پارکینگ','کرایه','آژانس','ماشین','بلیط']},
  {id:'phone',name:'شارژ و اینترنت',pct:8,kw:['شارژ','اینترنت','موبایل','بسته','سیمکارت','سیم کارت','ایرانسل','همراه اول','رایتل']},
  {id:'home',name:'خانه و بهداشت',pct:8,kw:['دارو','دکتر','داروخانه','شامپو','صابون','مسواک','خمیر دندان','پوشک','قبض','کرایه خونه','اجاره','شوینده','بهداشتی','درمان']},
  {id:'fun',name:'تفریح و کافه',pct:10,kw:['کافه','قهوه','سینما','بازی','قلیان','تفریح','کافی شاپ','بستنی','نوشابه','چیپس','تنقلات','خوراکی','اسنک','پارک','کتاب','لباس','کفش']},
@@ -19,7 +19,7 @@ function norm(s){
    .replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/ۀ/g,'ه').replace(/ً/g,'')
    .replace(/‌/g,' ').replace(/٫/g,'.')
    .replace(/(\d)[,٬،](?=\d)/g,'$1')
-   .replace(/(\d)([^\d\s.])/g,'$1 $2').replace(/([^\d\s.])(\d)/g,'$1 $2')
+   .replace(/(\d)([^\d\s.:])/g,'$1 $2').replace(/([^\d\s.:])(\d)/g,'$1 $2')
    .replace(/\s+/g,' ').trim();
 }
 function numVal(t){
@@ -61,13 +61,14 @@ function parseAmount(text){
   return rial ? (amt > 0 ? amt : 0) : (amt>=1000?amt:0);
 }
 function detectCat(text){
-  const n=norm(text);
-  for(const c of CATS){for(const k of c.kw){if(n.includes(norm(k)))return c.id}}
-  return null;
+  const n=' '+norm(text);
+  let best=null,len=0; /* از اول کلمه، و طولانی‌ترین عبارت برنده است */
+  for(const c of CATS){for(const k of c.kw){const w=norm(k);if(w.length>len&&n.includes(' '+w)){best=c.id;len=w.length}}}
+  return best;
 }
 function parseEntry(text){
   const toks=norm(text).split(' ');
-  const income=toks.some(t=>INCOME_TOK.has(t));
+  const income=toks.some(t=>INCOME_TOK.has(t)&&!(t==='گرفتم'&&detectCat(text)&&!toks.some(x=>x==='حقوق'||x==='پول')));
   const salary=toks.some(t=>SALARY_TOK.has(t));
   return {amt:parseAmount(text),type:income?'in':'out',cat:income?'in':detectCat(text),salary};
 }
@@ -77,8 +78,9 @@ function splitAnd(text){
   const t=text.trim().split(/\s+/);
   const isNum=w=>{const n=norm(w||'');return n.split(' ').every(x=>numVal(x)!==null||MUL[x]||x==='نیم')};
   for(let i=1;i<t.length-1;i++){
-    if(t[i]!=='و'||(isNum(t[i-1])&&isNum(t[i+1])))continue;
+    if(t[i]!=='و')continue;
     const a=t.slice(0,i).join(' '),b=t.slice(i+1).join(' ');
+    if(isNum(t[i-1])&&isNum(t[i+1])&&!(detectCat(a)&&detectCat(b)))continue; /* «۱ میلیون و ۲۰۰ هزار» یک مبلغه */
     if(parseAmount(a)&&parseAmount(b))return [a,...splitAnd(b)];
   }
   return [text.trim()];

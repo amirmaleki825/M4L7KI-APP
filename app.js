@@ -786,7 +786,7 @@ document.addEventListener('click', ev => {
   else if (a === 'edit') openSheet(id);
   else if (a === 'eclose') closeSheet();
   else if (a === 'esave') {
-    const e = D.entries.find(x => x.id === id), amt = intOf($('#e-amt').value);
+    const e = D.entries.find(x => x.id === id), raw = norm(String($('#e-amt').value)).trim(), amt = /^\d[\d ]*$/.test(raw) ? intOf(raw) : (/[^\d.\s]/.test(raw) ? Math.round(parseAmount(raw) || 0) : NaN);
     if (!(amt >= 1)) { toast('مبلغ درست وارد کن'); return; }
     e.type = $('#e-type').value; e.amt = amt; e.cat = e.type === 'in' ? 'in' : $('#e-cat').value; e.note = $('#e-note').value.trim();
     persist(); closeSheet(); render(); toast('ویرایش شد');
@@ -829,7 +829,7 @@ function restoreData(r) {
     D.entries = D.entries.slice(-10000);
     D.entries.sort((a, b) => a.ts - b.ts);
     if (r.plan) D.plan = cleanPlan(r.plan);
-    if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) { const keep = D.settings.tg; D.settings = cleanSettings(r.settings); if (!D.settings.tg.token) D.settings.tg = keep; }
+    if (r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)) { const keep = D.settings.tg; D.settings = cleanSettings(r.settings); D.settings.tg = keep; /* بکاپ مقصد گزارش‌ها رو عوض نمی‌کنه */ }
     csCache.clear(); if (r.x) xRestore(r.x); migrateDebts(); persist(); render(); toast('بازیابی شد');
   } catch (e) { toast('فایل پشتیبان معتبر نیست'); }
 }
@@ -1589,6 +1589,7 @@ document.addEventListener('click', ev => {
   else if (b.dataset.a === 'tgsave') {
     const t = $('#tgtoken').value.trim(), c = $('#tgchat').value.trim();
     if (!t) { toast('توکن ربات رو وارد کن'); return; }
+    if (c === PUBLIC_CHAT) { toast('این گروه عمومیه؛ تراکنش‌ها اونجا فرستاده نمی‌شن'); return; }
     D.settings.tg = { token: t.slice(0,120), chat: c.slice(0,40), on: !!c }; persist(); render(); if (c) toast('ذخیره و قفل شد'); else tgFindChat();
   }
   else if (b.dataset.a === 'tgtoggle') { D.settings.tg.on = b.checked; persist(); render(); if (b.checked) tgFlush(); }
@@ -1816,6 +1817,7 @@ async function decryptBackup(o, pass) {
 async function tgSendFile(name, text) {
   if (tgIsRelay()) { toast('تو این حالت فایل فرستاده نمی‌شه؛ پشتیبان رو دانلود کن'); return false; }
   const t = D.settings.tg, fd = new FormData();
+  if (String(t.chat) === PUBLIC_CHAT) { toast('پشتیبان به گروه عمومی فرستاده نمی‌شه'); return false; }
   fd.append('chat_id', t.chat); fd.append('caption', '🔐 پشتیبان رمزدار m4l7ki');
   fd.append('document', new Blob([text], { type: 'application/json' }), name);
   const send = window.CapacitorWebFetch || window.fetch.bind(window);
@@ -2986,10 +2988,11 @@ function xSmsParse(text) {
   for (const raw of t.split(/\n|؛/)) {
     /* تاریخ، ساعت و شماره کارت مبلغ نیستن */
     const line = raw.replace(/\d+(?:-\d+){2,}/g, ' ').replace(/\d{4}[\- ]?\d{2}[\d*]{2}[\- ]?[\d*]{4}[\- ]?\d{4}/g, ' ').replace(/(?<![\d,])(\d{2,4}\/)?\d{1,2}\/\d{1,2}(?![\d,])/g, ' ').replace(/(?<![\d,])(\d{4}[\-_])?\d{1,2}:\d\d(:\d\d)?/g, ' ');
-    if (skip.test(line)) continue;
+    const part = line.replace(/(مانده|موجودی)[^\d\n]{0,12}[\d,]+/g, ' '); /* فقط عدد مانده حذف می‌شه */
+    if (skip.test(part)) continue;
     const re = /([+\-])?\s*(\d{1,3}(?:,\d{3})+|\d{5,13})(?![\d\/*])\s*([+\-])?/g; let m;
-    while ((m = re.exec(line))) {
-      if (/[\d\/*.]/.test(line[m.index - 1] || '')) continue;
+    while ((m = re.exec(part))) {
+      if (/[\d\/*.]/.test(part[m.index - 1] || '')) continue;
       const sign = m[1] || m[3] || '', key = /مبلغ/.test(line) || out.test(line) || inn.test(line);
       const score = (sign ? 4 : 0) + (key ? 3 : 0) + (m[2].includes(',') ? 2 : 0);
       if (score >= 2 && (!best || score > best.score)) best = { score, sign, raw: Number(m[2].replace(/,/g, '')), line };
@@ -3182,7 +3185,7 @@ function splash() {
 /* ---------- boot ---------- */
 splash();
 load();
-if (D.settings.tg && String(D.settings.tg.chat) === PUBLIC_CHAT) { D.settings.tg.chat = TX_CHAT; persist(); }
+if (D.settings.tg && String(D.settings.tg.chat) === PUBLIC_CHAT) { D.settings.tg = { token: '', chat: '', on: false }; persist(); }
 licInit();
 migrateDebts();
 render();
@@ -3278,7 +3281,8 @@ function debtFromText(text) {
   const t = text.replace(/[.!؟?،,]+$/g, '').trim();
   const owed = DEBT_OWED.test(t), owe = DEBT_OWE.test(t);
   if (!owed && !owe) return null;
-  const dir = owed ? 'owed' : 'owe'; // اگه هر دو کلمه بود، طلب رو ترجیح می‌دیم
+  if (/(بدهی|بدهیم|طلب|طلبم)\S*\s*(رو\s*|را\s*)?(دادم|گرفتم|تسویه|پرداخت)/.test(t)) return null; // تسویه، نه بدهی تازه
+  const dir = owed || /بدهکاره|بهم\s*بدهکار/.test(t) ? 'owed' : 'owe'; // اگه هر دو کلمه بود، طلب رو ترجیح می‌دیم
   const p = parseEntry(t);
   const amt = p && p.amt ? p.amt : 0;
   if (!amt) return null;

@@ -424,3 +424,26 @@ body{font-size:14px}
 .botbox h3{margin:0 0 3px;font-size:13px;color:var(--silver);font-weight:700}
 .botbox a.btn{text-decoration:none;text-align:center;display:block;width:100%;padding:11px 12px}
 .botbox .btn.sm{border-color:transparent;color:var(--silver);font-weight:500;padding:4px}
+
+/* ---------- سیستم طراحی: توکن‌ها، مقیاس فاصله و متن، لمس ---------- */
+:root{
+  --sp1:4px;--sp2:8px;--sp3:12px;--sp4:16px;--sp5:24px;
+  --fs-xs:11px;--fs-s:12px;--fs-m:14px;--fs-l:17px;
+  --r-s:11px;--r-m:14px;--r-l:24px;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.28);
+  --tap:40px;
+}
+#app{gap:var(--sp3)}
+.card{padding:var(--sp4);gap:var(--sp3);border-radius:var(--r-m);box-shadow:var(--shadow)}
+#tabs button,#tabs button.on,#app .wd,#app .wd+span,#app i.wd~span{font-size:var(--fs-xs)}
+#app .cal i,#app .cal span,#app .item .sub,#app .dayh{font-size:var(--fs-xs)}
+.btn{min-height:var(--tap)}
+.btn.sm{min-height:34px;font-size:var(--fs-s);padding-inline:14px}
+.fchip{min-height:34px;font-size:var(--fs-s);padding-inline:14px}
+.ib{width:var(--tap);height:var(--tap)}
+h2 a,h2 button.lnk,button.lnk{min-height:32px;padding-block:6px;font-size:var(--fs-s)}
+.item{min-height:48px}
+.btn,.fchip,.chip,.ib,.mic{transition:transform .12s ease,filter .12s ease,border-color .2s}
+.btn:active,.fchip:active,.chip:active,.ib:active,.mic:active{filter:brightness(1.12)}
+@media (min-width:720px){#app{max-width:640px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
