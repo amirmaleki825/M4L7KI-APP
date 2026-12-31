@@ -98,3 +98,29 @@ public class MainActivity extends BridgeActivity {
 }
 `);
 console.log('Added bank SMS plugin.');
+
+/* امضای ثابت: بدون این، هر ساخت کلید تازه می‌گیره و آپدیت روی برنامهٔ قبلی نصب نمی‌شه.
+   شمارهٔ نسخه هم با هر ساخت بالا می‌ره. */
+const gradle = 'android/app/build.gradle';
+let g = await readFile(gradle, 'utf8');
+if (!g.includes('m4l7ki-signing')) {
+  g += `
+// m4l7ki-signing
+android {
+    signingConfigs {
+        debug {
+            storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    defaultConfig {
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+        versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+}
+`;
+  await writeFile(gradle, g);
+}
+console.log('Fixed signing key and version number set.');
