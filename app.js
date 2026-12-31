@@ -806,7 +806,7 @@ document.addEventListener('click', ev => {
   else if (a === 'vr') { s.voiceReply = b.checked; persist(); }
 
 
-  else if (a === 'exjson') download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify({ ...D, x: xExport(true), settings: { ...D.settings, tg: { token: '', chat: '', on: false } } }, null, 1));
+  else if (a === 'exjson') bkMark(), setTimeout(render, 500), download(`m4l7ki-${stamp()}.json`, 'application/json', JSON.stringify({ ...D, x: xExport(true), settings: { ...D.settings, tg: { token: '', chat: '', on: false } } }, null, 1));
   else if (a === 'excsv') {
     const rows = [['تاریخ', 'ساعت', 'نوع', 'دسته', 'مبلغ', 'توضیح']].concat([...D.entries].sort((x, y) => x.ts - y.ts).map(e => {
       const d = new Date(e.ts), j = jal(d);
@@ -1650,7 +1650,7 @@ function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
   const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount, night: widgetNight };
   const on = widgetList().filter(x => x[1] && (x[0] !== 'night' || new Date().getHours() >= 19 || new Date().getHours() < 3));
-  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() + toolsCard() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>') + (on.some(x => x[0] === 'today') ? '' : toolsCard());
+  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() + bkCard() + toolsCard() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>') + (on.some(x => x[0] === 'today') ? '' : toolsCard());
 }
 function viewMoney(m) {
   const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['cards', 'کارت‌ها'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
@@ -1806,6 +1806,7 @@ async function cryptoKey(pass, salt) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 async function encryptBackup(pass) {
+  bkMark();
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(pass, salt), new TextEncoder().encode(JSON.stringify({ ...D, x: xExport() })));
   return JSON.stringify({ m4l7ki: 'enc', v: 1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) });
@@ -3099,6 +3100,12 @@ XTOOLS.push(
   ['⚡ ابزار سریع', ['lottery', 'coin', 'dice', 'pass', 'watch', 'timer', 'count'].map(U)]
 );
 const XVIEW = { advisor: () => xAdvisor(), rollover: xRollover, round: xRound, why: xWhy, assets: xAssets, smart: xSmart, dongv: () => xDong(), loanv: () => xLoan(), nospend: xNoSpend, report: () => xReport(7), mood: xMood, timeline: xTimeline, year: xYear, projects: xProjects, focus: xFocus, breath: xBreath, journal: xJournal, photo: xPhoto, emer: xEmer, pin: xPinSheet, vault: () => { XS.vault = null; xVault(); }, xset: xSettings, sms: xSms, shop: xShopView, send: xSendView, w52: x52, calc: xCalc, days: xDays };
+function bkMark() { try { localStorage.setItem('m4l7ki_bk', Date.now()); } catch (e) {} }
+function bkCard() {
+  let t = 0; try { t = +localStorage.getItem('m4l7ki_bk') || 0; } catch (e) {}
+  if (D.entries.length < 10 || Date.now() - t < 14 * 864e5) return '';
+  return '<div class="card"><h2>پشتیبان بگیر</h2><p class="hint">دو هفته‌ست پشتیبان نگرفتی. اگه گوشی خراب بشه، اطلاعاتت از دست می‌ره.</p><div class="line"><button class="btn sm" data-a="encsave">🔐 پشتیبان رمزدار</button><button class="btn ghost sm" data-a="exjson">فایل ساده</button></div></div>';
+}
 function toolsCard() { return '<div class="card"><h2>جعبه‌ابزار m4l7ki</h2><button class="btn" data-x="hub">باز کردن ابزارها ✨</button></div>'; }
 document.addEventListener('change', ev => {
   if (ev.target.id === 'x-file' && ev.target.files[0]) xPhotoSave(ev.target.files[0]);
