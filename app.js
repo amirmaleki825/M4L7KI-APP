@@ -1650,7 +1650,7 @@ function viewDash(m) {
   const tasks = D.plan.tasks.filter(t => t.date === todayKey()).sort(taskSort);
   const R = { today: () => heroToday(m, tasks), shop: widgetShop, market: widgetMarket, weather: widgetWeather, news: widgetNews, money: () => widgetMoney(m), habits: widgetHabits, pomo: widgetPomo, mood: widgetMood, quick: widgetQuick, due: widgetDue, goals: widgetGoals, count: widgetCount, night: widgetNight };
   const on = widgetList().filter(x => x[1] && (x[0] !== 'night' || new Date().getHours() >= 19 || new Date().getHours() < 3));
-  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() + bkCard() + toolsCard() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>') + (on.some(x => x[0] === 'today') ? '' : toolsCard());
+  return head(m) + tickerHtml() + (on.length ? on.map(([id]) => R[id]() + (id === 'today' ? safeLog() + bkCard() + weekCard() + toolsCard() : '')).join('') : '<div class="card"><div class="empty">هیچ ویجتی فعال نیست. از «بیشتر» روشنشون کن.</div></div>') + (on.some(x => x[0] === 'today') ? '' : toolsCard());
 }
 function viewMoney(m) {
   const sub = UI.sub || 'home', S = [['home', 'خلاصه'], ['ledger', 'دفتر'], ['cards', 'کارت‌ها'], ['bills', 'قسط و قبض'], ['debts', 'طلب و بدهی'], ['report', 'گزارش']];
@@ -3324,3 +3324,112 @@ function logCard() {
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-a=rmlog]'); if (b) rmLog(b.dataset.id); });
 
 function safeLog() { try { return logCard(); } catch (e) { return ''; } }
+
+/* ===================== نسخهٔ ۴۹: حرکت، میانبرها و نمای هفته ===================== */
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TAB_ORDER = ['dash', 'plan', 'money', 'market', 'set'];
+
+/* نمودار خرج ۷ روز اخیر */
+function weekData() {
+  const out = [], now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), k = dkey(d);
+    out.push({ d, sum: D.entries.filter(e => e.type === 'out' && dkey(new Date(e.ts)) === k).reduce((n, e) => n + e.amt, 0) });
+  }
+  return out;
+}
+function weekCard() {
+  const w = weekData(), max = Math.max(...w.map(x => x.sum)), total = w.reduce((n, x) => n + x.sum, 0);
+  if (!total) return '';
+  const money = n => hideAmt ? '•••' : toman(n);
+  return `<div class="card week"><h2>خرج ۷ روز اخیر</h2><div class="wk">${w.map((x, i) => {
+    const name = x.d.toLocaleDateString('fa-IR', { weekday: 'long' }), label = `${name}: ${money(x.sum)}`;
+    return `<button type="button" class="wkb ${i === 6 ? 'now' : ''}" data-wk="${esc(label)}" aria-label="${esc(label)}"><i style="--h:${Math.max(4, Math.round(x.sum / max * 100))}%;--i:${i}"></i><span>${esc(name.charAt(0))}</span></button>`;
+  }).join('')}</div><p class="hint wkv">جمع هفته: ${money(total)}</p></div>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-wk]'); if (!b) return;
+  const card = b.closest('.week'); card.querySelectorAll('.wkb').forEach(x => x.classList.toggle('sel', x === b));
+  card.querySelector('.wkv').textContent = b.dataset.wk;
+});
+
+/* کشیدن انگشت برای رفتن به تب کناری (راست‌به‌چپ) */
+let swipeStart = null;
+document.addEventListener('touchstart', ev => {
+  swipeStart = null;
+  if (ev.touches.length !== 1 || !ev.target.closest('#app') || ev.target.closest('input,textarea,select,canvas,.filters')) return;
+  for (let el = ev.target; el && el.id !== 'app'; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+  }
+  swipeStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchcancel', () => { swipeStart = null; }, { passive: true });
+document.addEventListener('touchend', ev => {
+  if (!swipeStart) return;
+  const dx = ev.changedTouches[0].clientX - swipeStart.x, dy = ev.changedTouches[0].clientY - swipeStart.y, dt = Date.now() - swipeStart.t;
+  swipeStart = null;
+  if (dt > 600 || Math.abs(dx) < 80 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const next = TAB_ORDER[TAB_ORDER.indexOf(UI.tab) + (dx > 0 ? 1 : -1)];
+  const btn = next && document.querySelector(`#tabs [data-id="${next}"]`);
+  if (btn) btn.click();
+}, { passive: true });
+
+/* موج لمس روی دکمه‌ها */
+document.addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('.btn,.fchip,#tabs button,.qa-list button'); if (!b || calm()) return;
+  const r = b.getBoundingClientRect(), s = Math.max(r.width, r.height) * 2, w = document.createElement('span');
+  w.className = 'rip'; w.style.cssText = `width:${s}px;height:${s}px;left:${ev.clientX - r.left - s / 2}px;top:${ev.clientY - r.top - s / 2}px`;
+  b.classList.add('rip-host'); b.appendChild(w); setTimeout(() => w.remove(), 550);
+});
+
+/* منوی میانبر */
+function quickInit() {
+  const box = document.createElement('div'); box.id = 'qa';
+  box.innerHTML = `<div class="qa-bg" data-qa="close"></div><div class="qa-list" role="menu">
+    <button type="button" data-qa="cmd">✍️ ثبت خرج یا کار</button>
+    <button type="button" data-a="search">🔎 جستجو در همه‌چیز</button>
+    <button type="button" data-x="hub">🧰 جعبه‌ابزار</button>
+    <button type="button" data-a="hideamt">🙈 پنهان یا نمایش مبلغ‌ها</button>
+    <button type="button" data-a="encsave">🔐 پشتیبان رمزدار</button></div>
+    <button type="button" class="qa-fab" data-qa="toggle" aria-label="میانبرها" aria-expanded="false">＋</button>`;
+  document.body.appendChild(box);
+  const set = open => { box.classList.toggle('open', open); box.querySelector('.qa-fab').setAttribute('aria-expanded', String(open)); };
+  box.addEventListener('click', ev => {
+    const b = ev.target.closest('button,[data-qa]'); if (!b) return;
+    const q = b.dataset.qa;
+    if (q === 'toggle') { if (navigator.vibrate) navigator.vibrate(8); return set(!box.classList.contains('open')); }
+    set(false);
+    if (q === 'cmd') { const i = document.querySelector('#form input'); if (i) i.focus(); }
+  });
+  const place = () => {
+    const dock = document.querySelector('#dock .in'), lock = document.querySelector('#lock');
+    box.hidden = !lock.hidden || !document.querySelector('#sheet').hidden;
+    if (dock) box.style.setProperty('--dockh', Math.max(0, innerHeight - dock.getBoundingClientRect().top) + 'px');
+  };
+  new MutationObserver(place).observe(document.querySelector('#lock'), { attributes: true });
+  new MutationObserver(place).observe(document.querySelector('#sheet'), { attributes: true });
+  addEventListener('resize', place); setTimeout(place, 300); place();
+  let lastY = scrollY; /* موقع اسکرول به پایین کنار می‌ره تا روی محتوا نمونه */
+  addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - lastY) < 6) return; box.classList.toggle('away', y > lastY && y > 40); lastY = y; }, { passive: true });
+}
+
+/* ظاهر شدن کارت‌ها موقع اسکرول + جشن وقتی همهٔ کارهای امروز تموم شد */
+let dayDone = null;
+function todayAllDone() {
+  const k = todayKey(), t = D.plan.tasks.filter(x => x.date === k), h = D.plan.habits;
+  return { k, all: t.length + h.length > 0 && t.every(x => x.done) && h.every(x => x.days[k]) };
+}
+const baseRender = render;
+render = function () {
+  baseRender();
+  const app = document.querySelector('#app');
+  if (app.classList.contains('enter') && !calm() && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(list => list.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -30px 0px' });
+    app.querySelectorAll('.card').forEach(c => { if (c.getBoundingClientRect().top > innerHeight) { c.classList.add('rv'); io.observe(c); } });
+  }
+  const now = todayAllDone();
+  if (dayDone && dayDone.k === now.k && !dayDone.all && now.all) { burst(); toast('آفرین! همهٔ کارها و عادت‌های امروز تموم شد 🏆'); }
+  dayDone = now;
+};
+dayDone = todayAllDone();
+quickInit();

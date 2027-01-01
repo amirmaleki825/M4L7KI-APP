@@ -447,3 +447,35 @@ h2 a,h2 button.lnk,button.lnk{min-height:32px;padding-block:6px;font-size:var(--
 .btn:active,.fchip:active,.chip:active,.ib:active,.mic:active{filter:brightness(1.12)}
 @media (min-width:720px){#app{max-width:640px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- نسخهٔ ۴۹ ---------- */
+.week .wk{display:flex;align-items:flex-end;gap:8px;height:112px}
+.wkb{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;background:none;border:0;padding:0;color:var(--mut);font:inherit;font-size:var(--fs-xs)}
+.wkb i{display:block;width:100%;max-width:26px;height:var(--h);max-height:calc(100% - 22px);border-radius:8px 8px 3px 3px;background:linear-gradient(rgba(158,162,168,.55),rgba(158,162,168,.16));transform-origin:bottom}
+.wkb.now i,.wkb.sel i{background:linear-gradient(var(--gold2),var(--gold))}
+.wkb.now span,.wkb.sel span{color:var(--gold2)}
+.enter .wkb i{animation:grow .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*55ms)}
+@keyframes grow{from{transform:scaleY(0)}}
+.card.rv{opacity:0;transform:translateY(22px) scale(.98)}
+.card.rv.in{opacity:1;transform:none;transition:opacity .45s ease,transform .45s cubic-bezier(.2,.8,.2,1)}
+.rip-host{position:relative;overflow:hidden}
+.rip{position:absolute;border-radius:50%;background:rgba(240,210,122,.34);pointer-events:none;transform:scale(0);animation:rip .55s ease-out forwards}
+.btn:not(.ghost):not(.danger) .rip{background:rgba(255,255,255,.4)}
+@keyframes rip{to{transform:scale(1);opacity:0}}
+#qa{--dockh:150px}
+#qa .qa-bg{position:fixed;inset:0;z-index:15;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .2s}
+#qa .qa-fab{position:fixed;left:14px;bottom:calc(var(--dockh) + 10px);z-index:17;width:48px;height:48px;border-radius:16px;border:1px solid rgba(212,175,55,.6);background:#1A170F;color:var(--gold2);font-size:26px;line-height:1;box-shadow:0 8px 22px rgba(0,0,0,.5);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+#qa.open .qa-fab{transform:rotate(45deg)}
+#qa .qa-list{position:fixed;left:14px;bottom:calc(var(--dockh) + 68px);z-index:16;display:flex;flex-direction:column;gap:8px;visibility:hidden}
+#qa .qa-list button{text-align:right;direction:rtl;min-height:44px;padding:10px 16px;border-radius:13px;border:1px solid #2E2A1C;background:#161518;color:var(--ink);font:inherit;font-size:13px;opacity:0;transform:translateY(14px);transition:opacity .18s,transform .22s cubic-bezier(.2,.8,.2,1)}
+#qa.open .qa-bg{opacity:1;pointer-events:auto}
+#qa.open .qa-list{visibility:visible}
+#qa.open .qa-list button{opacity:1;transform:none}
+#qa.open .qa-list button:nth-child(4){transition-delay:.03s}
+#qa.open .qa-list button:nth-child(3){transition-delay:.06s}
+#qa.open .qa-list button:nth-child(2){transition-delay:.09s}
+#qa.open .qa-list button:nth-child(1){transition-delay:.12s}
+#qa[hidden]{display:none}
+#app{padding-bottom:64px}
+@media (prefers-reduced-motion:reduce){.card.rv{opacity:1;transform:none}}
+#qa.away:not(.open) .qa-fab{transform:translateX(-80px)}
